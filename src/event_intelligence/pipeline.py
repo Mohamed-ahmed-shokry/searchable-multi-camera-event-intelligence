@@ -1470,6 +1470,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--validate-topology",
+        action="store_true",
+        help=(
+            "Validate camera topology against ingested SQLite cameras/zones before "
+            "running multi-camera correlation (fails fast on errors)."
+        ),
+    )
+    parser.add_argument(
+        "--auto-calibrate-clocks",
+        action="store_true",
+        help=(
+            "Automatically estimate inter-camera clock-skew offsets from ingested "
+            "trajectories before running multi-camera correlation."
+        ),
+    )
+    parser.add_argument(
         "--config",
         type=Path,
         default=Path("configs/pipeline.yaml"),
@@ -1588,6 +1604,8 @@ def main(argv: list[str] | None = None) -> int:
             output_root=args.output_root,
             run_id=args.run_id,
             topology_path=args.topology,
+            validate_topology=args.validate_topology,
+            auto_calibrate_clocks=args.auto_calibrate_clocks,
         )
         if args.json:
             print(json.dumps(res_multi.to_dict(), indent=2))
