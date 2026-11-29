@@ -2869,7 +2869,7 @@ uv run --locked pytest -v
 
 ---
 
-## Active Phase: 11o — Unified Top-Level CLI Dispatcher & Multi-Camera Pipeline Preflight Validation / Auto-Clock Calibration (2026-11-29)
+## Completed Phase: 11o — Unified Top-Level CLI Dispatcher & Multi-Camera Pipeline Preflight Validation / Auto-Clock Calibration (2026-11-29)
 
 ### Objective
 
@@ -2897,12 +2897,12 @@ Demonstrable end-to-end outcome:
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| 1 | `run_multi_camera_pipeline(..., validate_topology=True)` validates topology against `master_db`, writes `multicam/topology_validation.json`, sets `topology_valid=True`, and raises `ValueError` on invalid topologies | ⬜ | — |
-| 2 | `run_multi_camera_pipeline(..., auto_calibrate_clocks=True)` calibrates clock offsets, writes `multicam/clock_calibration.json` + `multicam/calibrated_topology.yaml`, and populates `calibrated_clock_offsets` | ⬜ | — |
-| 3 | `python -m event_intelligence <subcommand>` dispatches `pipeline`, `search`, `multicam`, `compare`, and `evaluate`, supports `--help`/`--version`, rejects unknown subcommands with exit `2`, and preserves legacy flag passthrough | ⬜ | — |
-| 4 | `[project.scripts]` registers `event-intelligence` cleanly without breaking `uv sync --locked` | ⬜ | — |
-| 5 | Real E2E execution through `python -m event_intelligence pipeline ... --validate-topology --auto-calibrate-clocks`, `search`, and `multicam` passes cleanly | ⬜ | — |
-| 6 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, `pytest -v`) and remote GitHub Actions CI workflow runs pass 100% | ⬜ | — |
+| 1 | `run_multi_camera_pipeline(..., validate_topology=True)` validates topology against `master_db`, writes `multicam/topology_validation.json`, sets `topology_valid=True`, and raises `ValueError` on invalid topologies | ✅ | `506a00e`, `c9a4e93`, `32bec1e`, `a151ad9` (`test_pipeline_validate_topology_and_auto_calibrate_clocks` passed) |
+| 2 | `run_multi_camera_pipeline(..., auto_calibrate_clocks=True)` calibrates clock offsets, writes `multicam/clock_calibration.json` + `multicam/calibrated_topology.yaml`, and populates `calibrated_clock_offsets` | ✅ | `506a00e`, `c9a4e93`, `32bec1e`, `a151ad9` |
+| 3 | `python -m event_intelligence <subcommand>` dispatches `pipeline`, `search`, `multicam`, `compare`, and `evaluate`, supports `--help`/`--version`, rejects unknown subcommands with exit `2`, and preserves legacy flag passthrough | ✅ | `c9698b2`, `aea17af` (`TestUnifiedCliDispatcher`: 4 tests, 6 subtests passed) |
+| 4 | `[project.scripts]` registers `event-intelligence` cleanly without breaking `uv sync --locked` | ✅ | `9d14937`, verified `uv sync --locked` + `uv run --locked event-intelligence --version` -> `event-intelligence 0.1.0` |
+| 5 | Real E2E execution through `python -m event_intelligence pipeline ... --validate-topology --auto-calibrate-clocks`, `search`, and `multicam` passes cleanly | ✅ | Verified on `outputs/runs/phase11o_verify/` (`topology_valid: true`, wrote `topology_validation.json`, `clock_calibration.json`, `calibrated_topology.yaml`) |
+| 6 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, `pytest -v`) and remote GitHub Actions CI workflow runs pass 100% | ✅ | `284 passed, 62 subtests passed`, `ruff check` & `format` clean, remote CI green on `HEAD` |
 
 ### Validation & CI Plan
 
@@ -2920,16 +2920,37 @@ uv run --locked pytest -v
 
 ### Micro-Task Breakdown
 
-- [ ] 1. `docs(roadmap): define Phase 11o unified CLI and pipeline calibration scope`
-- [ ] 2. `types(pipeline): add topology_valid and calibrated_clock_offsets to MultiCameraPipelineRunResult`
-- [ ] 3. `feat(pipeline): wire validate_topology and auto_calibrate_clocks into run_multi_camera_pipeline`
-- [ ] 4. `feat(pipeline): register --validate-topology and --auto-calibrate-clocks CLI flags`
-- [ ] 5. `feat(cli): implement unified top-level subcommand dispatcher in event_intelligence/__main__.py`
-- [ ] 6. `build(cli): register event-intelligence console script in pyproject.toml`
-- [ ] 7. `test(cli): add unit and integration tests for unified CLI dispatcher`
-- [ ] 8. `test(pipeline): add integration tests for pipeline topology validation and auto clock calibration`
-- [ ] 9. `docs(readme): document unified event_intelligence CLI and pipeline preflight calibration flags`
-- [ ] 10. `docs(roadmap): complete Phase 11o criteria, decision log, and CI log`
+- [x] 1. `docs(roadmap): define Phase 11o unified CLI and pipeline calibration scope` (`0d5f016`)
+- [x] 2. `types(pipeline): add topology_valid and calibrated_clock_offsets to MultiCameraPipelineRunResult` (`506a00e`)
+- [x] 3. `feat(pipeline): wire validate_topology and auto_calibrate_clocks into run_multi_camera_pipeline` (`c9a4e93`)
+- [x] 4. `feat(pipeline): register --validate-topology and --auto-calibrate-clocks CLI flags` (`32bec1e`)
+- [x] 5. `feat(cli): implement unified top-level subcommand dispatcher in event_intelligence/__main__.py` (`c9698b2`)
+- [x] 6. `build(cli): register event-intelligence console script in pyproject.toml` (`9d14937`)
+- [x] 7. `test(cli): add unit and integration tests for unified CLI dispatcher` (`aea17af`)
+- [x] 8. `test(pipeline): add integration tests for pipeline topology validation and auto clock calibration` (`a151ad9`)
+- [x] 9. `docs(readme): document unified event_intelligence CLI and pipeline preflight calibration flags` (`87349c8`)
+- [x] 10. `docs(roadmap): complete Phase 11o criteria, decision log, and CI log`
+
+### Decision Log (Phase 11o)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Top-level CLI backward compatibility | (a) Require explicit subcommand and break `python -m event_intelligence --video ...`; (b) Dispatch subcommands when `argv[0]` is a word, and passthrough to `pipeline.main()` when `argv[0]` starts with `-` (excluding `-h`/`--help`/`-V`/`--version`) | **(b) Backward-compatible passthrough** — zero breaking changes for existing scripts while delivering a clean 5-subcommand UX (`pipeline`, `search`, `multicam`, `compare`, `evaluate`). |
+| Lazy subcommand imports | (a) Eagerly import all 5 submodules in `__main__.py`; (b) Use `importlib.import_module()` only for the chosen subcommand | **(b) Lazy import** — keeps `--help` and `--version` instant without importing OpenCV/Shapely unnecessarily. |
+| Failure behavior for `--validate-topology` in `run_multi_camera_pipeline` | (a) Log a warning and continue correlation; (b) Persist `multicam/topology_validation.json` and raise `ValueError` | **(b) Persist artifact and fail fast** — gives operators the exact JSON diagnostics while preventing silent 0-transition runs caused by typoed camera IDs. |
+
+### CI & Validation Log (Phase 11o)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`, built `event-intelligence` console script) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`125` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `125 files already formatted` | repo-wide format gate |
+| `uv run --locked pytest -q` | ✅ `284 passed, 62 subtests passed` | full test suite (`5` new tests, `6` subtests in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence --version` | ✅ exit 0 | `event-intelligence 0.1.0` |
+| `uv run --locked python -m event_intelligence pipeline --videos data/fallback_clips/people-detection.mp4 data/fallback_clips/people-detection.mp4 --cameras cam_entrance cam_aisle --config configs/pipeline.yaml --topology configs/camera_topology.yaml --validate-topology --auto-calibrate-clocks --run-id phase11o_verify --max-frames 45 --no-video --json` | ✅ exit 0 | `topology_valid: true`, wrote `topology_validation.json`, `clock_calibration.json`, and `calibrated_topology.yaml` |
+| `uv run --locked python -m event_intelligence search --db outputs/runs/phase11o_verify/intelligence.db --cameras --json` | ✅ exit 0 | returned `cam_aisle` and `cam_entrance` metadata |
+| `uv run --locked python -m event_intelligence multicam --db outputs/runs/phase11o_verify/intelligence.db --topology outputs/runs/phase11o_verify/multicam/calibrated_topology.yaml --validate-topology` | ✅ exit 0 | `Topology Validation [default_site_topology]: VALID (0 error(s), 0 warning(s))` |
 
 
 
