@@ -63,7 +63,12 @@ from event_intelligence.insights import (
 )
 from event_intelligence.multicam import (
     analyze_multi_camera_correlation,
+    apply_calibrated_offsets,
+    estimate_camera_clock_offsets,
+    infer_default_topology,
     load_camera_topology,
+    save_camera_topology,
+    validate_camera_topology,
     write_correlation_artifacts,
 )
 from event_intelligence.spatial import (
@@ -1074,6 +1079,8 @@ def run_multi_camera_pipeline(
     precomputed_tracks_by_camera: Mapping[str, Path | str] | None = None,
     precomputed_detections_by_camera: Mapping[str, Path | str] | None = None,
     topology_path: Path | str | None = None,
+    validate_topology: bool = False,
+    auto_calibrate_clocks: bool = False,
 ) -> MultiCameraPipelineRunResult:
     """Execute the CV pipeline across multiple camera streams into a unified intelligence.db."""
     if not video_sources:
@@ -1266,17 +1273,50 @@ def run_multi_camera_pipeline(
     cc_transitions_count = 0
     cc_journeys_count = 0
     corr_report = None
+    topology_valid: bool | None = None
+    calibrated_offsets: dict[str, float] = {}
     if len(cam_names) > 1:
+        multicam_dir = master_run_dir / "multicam"
         topo = None
         if topology_path is not None:
             raw_topo = Path(topology_path)
             resolved_topo = raw_topo if raw_topo.is_absolute() else (root / raw_topo)
             topo = load_camera_topology(resolved_topo)
+
+        if validate_topology:
+            active_for_val = topo or infer_default_topology(cam_names)
+            val_report = validate_camera_topology(active_for_val, master_db)
+            multicam_dir.mkdir(parents=True, exist_ok=True)
+            (multicam_dir / "topology_validation.json").write_text(
+                json.dumps(val_report.to_dict(), indent=2) + "\n", encoding="utf-8"
+            )
+            topology_valid = val_report.valid
+            if not val_report.valid:
+                err_msgs = "; ".join(
+                    f"{item.code}: {item.message}"
+                    for item in val_report.issues
+                    if item.severity == "error"
+                )
+                raise ValueError(
+                    f"Camera topology validation failed ({val_report.error_count} error(s)): {err_msgs}"
+                )
+
+        if auto_calibrate_clocks:
+            cal_report = estimate_camera_clock_offsets(master_db)
+            calibrated_offsets = dict(cal_report.recommended_offsets)
+            multicam_dir.mkdir(parents=True, exist_ok=True)
+            (multicam_dir / "clock_calibration.json").write_text(
+                json.dumps(cal_report.to_dict(), indent=2) + "\n", encoding="utf-8"
+            )
+            base_topo = topo or infer_default_topology(cam_names)
+            topo = apply_calibrated_offsets(base_topo, cal_report)
+            save_camera_topology(topo, multicam_dir / "calibrated_topology.yaml")
+
         corr_report = analyze_multi_camera_correlation(master_db, topology=topo)
         cc_transitions_count, cc_journeys_count = insert_cross_camera_correlation(
             master_db, corr_report
         )
-        write_correlation_artifacts(corr_report, master_run_dir / "multicam")
+        write_correlation_artifacts(corr_report, multicam_dir)
 
     all_master_insights = query_insights(master_db, limit=1000)
     master_report_md = generate_intelligence_report_markdown(
@@ -1364,6 +1404,8 @@ def run_multi_camera_pipeline(
         "total_insights": len(all_master_insights),
         "cross_camera_transitions_count": cc_transitions_count,
         "cross_camera_journeys_count": cc_journeys_count,
+        "topology_valid": topology_valid,
+        "calibrated_clock_offsets": calibrated_offsets,
         "db_path": str(master_db),
         "elapsed_seconds": round(elapsed, 4),
     }
@@ -1384,6 +1426,8 @@ def run_multi_camera_pipeline(
         total_insights=len(all_master_insights),
         cross_camera_transitions_count=cc_transitions_count,
         cross_camera_journeys_count=cc_journeys_count,
+        topology_valid=topology_valid,
+        calibrated_clock_offsets=calibrated_offsets,
         elapsed_seconds=elapsed,
     )
 
