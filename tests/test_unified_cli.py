@@ -10,13 +10,18 @@ import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 
+from helpers import make_video
+
 from event_intelligence.__main__ import main as cli_main
 from event_intelligence.multicam import (
     CameraTopology,
     CameraTransitionRule,
     save_camera_topology,
 )
+from event_intelligence.pipeline import PipelineConfig, run_multi_camera_pipeline
+from event_intelligence.spatial import SceneConfig, ZoneSpec, save_scene_config
 from event_intelligence.storage.search_events import SCHEMA_DDL
+from event_intelligence.tracking import FrameTracks, TrackDetection, write_tracks_csv
 
 
 class TestUnifiedCliDispatcher(unittest.TestCase):
@@ -120,6 +125,117 @@ class TestUnifiedCliDispatcher(unittest.TestCase):
             self.assertEqual(rc_mc, 0)
             val_data = json.loads(buf_mc.getvalue())
             self.assertTrue(val_data["valid"])
+
+
+class TestMultiCameraPipelinePreflight(unittest.TestCase):
+    """Tests for run_multi_camera_pipeline topology validation and auto clock calibration."""
+
+    def test_pipeline_validate_topology_and_auto_calibrate_clocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v1 = make_video(root, name="c1.avi", count=6)
+            v2 = make_video(root, name="c2.avi", count=6)
+            scene_yaml = root / "scene.yaml"
+            save_scene_config(
+                scene_yaml,
+                SceneConfig(
+                    zones=[ZoneSpec("plaza", [(0, 0), (64, 0), (64, 48), (0, 48)])],
+                    lines=[],
+                ),
+            )
+            t1 = root / "t1.csv"
+            t2 = root / "t2.csv"
+            for path_t in (t1, t2):
+                write_tracks_csv(
+                    path_t,
+                    [
+                        FrameTracks(
+                            f, [TrackDetection(f, 1, 10.0, 10.0, 30.0, 30.0, 0.9)]
+                        )
+                        for f in range(6)
+                    ],
+                )
+            cfg = PipelineConfig(
+                precomputed_tracks_csv=str(t1),
+                scene_config_path=str(scene_yaml),
+                save_annotated_video=False,
+                min_dwell_seconds=0.1,
+                smoothing_window=1,
+            )
+
+            valid_topo = save_camera_topology(
+                CameraTopology(
+                    name="preflight_ok",
+                    transitions=(
+                        CameraTransitionRule(
+                            from_camera="cam_a",
+                            to_camera="cam_b",
+                            min_transit_seconds=0.0,
+                            max_transit_seconds=10.0,
+                        ),
+                    ),
+                ),
+                root / "valid_topo.yaml",
+            )
+            res = run_multi_camera_pipeline(
+                [v1, v2],
+                cfg,
+                camera_ids=["cam_a", "cam_b"],
+                output_root=root / "runs",
+                run_id="preflight_pass",
+                project_root=root,
+                precomputed_tracks_by_camera={"cam_a": t1, "cam_b": t2},
+                topology_path=valid_topo,
+                validate_topology=True,
+                auto_calibrate_clocks=True,
+            )
+            self.assertTrue(res.topology_valid)
+            self.assertIn("cam_a", res.calibrated_clock_offsets)
+            self.assertIn("cam_b", res.calibrated_clock_offsets)
+            mc_dir = Path(res.run_dir) / "multicam"
+            self.assertTrue((mc_dir / "topology_validation.json").is_file())
+            self.assertTrue((mc_dir / "clock_calibration.json").is_file())
+            self.assertTrue((mc_dir / "calibrated_topology.yaml").is_file())
+
+            # Invalid topology fails fast with ValueError when validate_topology=True
+            bad_topo = save_camera_topology(
+                CameraTopology(
+                    name="preflight_bad",
+                    transitions=(
+                        CameraTransitionRule(
+                            from_camera="cam_a",
+                            to_camera="cam_missing",
+                            min_transit_seconds=0.0,
+                            max_transit_seconds=10.0,
+                        ),
+                    ),
+                ),
+                root / "bad_topo.yaml",
+            )
+            with self.assertRaises(ValueError) as ctx:
+                run_multi_camera_pipeline(
+                    [v1, v2],
+                    cfg,
+                    camera_ids=["cam_a", "cam_b"],
+                    output_root=root / "runs",
+                    run_id="preflight_fail",
+                    project_root=root,
+                    precomputed_tracks_by_camera={"cam_a": t1, "cam_b": t2},
+                    topology_path=bad_topo,
+                    validate_topology=True,
+                )
+            self.assertIn("unknown_camera", str(ctx.exception))
+            bad_val_json = (
+                root
+                / "runs"
+                / "preflight_fail"
+                / "multicam"
+                / "topology_validation.json"
+            )
+            self.assertTrue(bad_val_json.is_file())
+            self.assertFalse(
+                json.loads(bad_val_json.read_text(encoding="utf-8"))["valid"]
+            )
 
 
 if __name__ == "__main__":
