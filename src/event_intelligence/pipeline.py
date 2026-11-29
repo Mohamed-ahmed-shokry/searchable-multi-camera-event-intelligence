@@ -290,6 +290,8 @@ class MultiCameraPipelineRunResult:
     total_insights: int = 0
     cross_camera_transitions_count: int = 0
     cross_camera_journeys_count: int = 0
+    topology_valid: bool | None = None
+    calibrated_clock_offsets: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -303,6 +305,8 @@ class MultiCameraPipelineRunResult:
             "total_insights": self.total_insights,
             "cross_camera_transitions_count": self.cross_camera_transitions_count,
             "cross_camera_journeys_count": self.cross_camera_journeys_count,
+            "topology_valid": self.topology_valid,
+            "calibrated_clock_offsets": dict(self.calibrated_clock_offsets),
             "camera_results": [r.to_dict() for r in self.camera_results],
             "db_path": self.db_path,
             "elapsed_seconds": round(self.elapsed_seconds, 4),
