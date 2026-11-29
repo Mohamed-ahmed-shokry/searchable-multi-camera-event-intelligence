@@ -11,6 +11,9 @@ dependencies = [
     "shapely==2.2.0",
 ]
 
+[project.scripts]
+event-intelligence = "event_intelligence.__main__:main"
+
 [project.optional-dependencies]
 detection-cpu = [
     "lap==0.5.13",
