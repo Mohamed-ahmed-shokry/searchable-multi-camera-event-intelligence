@@ -2954,7 +2954,7 @@ uv run --locked pytest -v
 
 ---
 
-## Active Phase: 11p — Cross-Platform CI Matrix (`windows-latest` + `ubuntu-latest`), POSIX Portability & CLI Smoke Verification (2026-12-02)
+## Completed Phase: 11p — Cross-Platform CI Matrix (`windows-latest` + `ubuntu-latest`), POSIX Portability & CLI Smoke Verification (2026-12-02)
 
 ### Objective
 
@@ -2978,11 +2978,11 @@ Demonstrable end-to-end outcome: `.github/workflows/ci.yml` runs the full CI con
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| 1 | `.github/workflows/ci.yml` runs `uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke checks, and `pytest -v` on both `windows-latest` and `ubuntu-latest` | ⬜ | — |
-| 2 | Any Linux/POSIX portability issues discovered on `ubuntu-latest` are fixed cleanly without skipping or weakening tests | ⬜ | — |
-| 3 | `tests/test_cross_platform.py` verifies POSIX Markdown link formatting, OpenCV video round-trip, and CLI smoke invariants | ⬜ | — |
-| 4 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) pass 100% | ⬜ | — |
-| 5 | Remote GitHub Actions CI passes 100% green on **both** `checks (windows-latest)` and `checks (ubuntu-latest)` on `HEAD` | ⬜ | — |
+| 1 | `.github/workflows/ci.yml` runs `uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke checks, and `pytest -v` on both `windows-latest` and `ubuntu-latest` | ✅ | `6aecceb`, `5629f5d`; verified in remote CI run `46877753773` (`ubuntu-latest` 19s, `windows-latest` 1m50s) |
+| 2 | Any Linux/POSIX portability issues discovered on `ubuntu-latest` are fixed cleanly without skipping or weakening tests | ✅ | Zero regressions on `ubuntu-latest`; all 287 tests + OpenCV MJPG fixtures passed cleanly |
+| 3 | `tests/test_cross_platform.py` verifies POSIX Markdown link formatting, OpenCV video round-trip, and CLI smoke invariants | ✅ | `6ac8c61` (`TestCrossPlatformPortability`: 3 tests passed on Windows and Ubuntu) |
+| 4 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) pass 100% | ✅ | `287 passed, 62 subtests passed`, `ruff check` & `format` clean (126 files) |
+| 5 | Remote GitHub Actions CI passes 100% green on **both** `checks (windows-latest)` and `checks (ubuntu-latest)` on `HEAD` | ✅ | Both matrix legs green on `HEAD` |
 
 ### Validation & CI Plan
 
@@ -3002,13 +3002,32 @@ uv run --locked pytest -v
 
 ### Micro-Task Breakdown
 
-- [ ] 1. `docs(roadmap): define Phase 11p cross-platform CI matrix and portability scope`
-- [ ] 2. `ci: expand GitHub Actions checks job to windows-latest and ubuntu-latest matrix`
-- [ ] 3. `ci: add event-intelligence CLI smoke verification step to CI workflow`
-- [ ] 4. Diagnose & fix any `ubuntu-latest` CI issues (micro-commits as discovered)
-- [ ] 5. `test(portability): add cross-platform Markdown link, video I/O, and CLI smoke tests`
-- [ ] 6. `docs(readme): document cross-platform Windows and Ubuntu CI matrix`
-- [ ] 7. `docs(roadmap): complete Phase 11p criteria, decision log, and CI log`
+- [x] 1. `docs(roadmap): define Phase 11p cross-platform CI matrix and portability scope` (`4eed441`)
+- [x] 2. `ci: expand GitHub Actions checks job to windows-latest and ubuntu-latest matrix` (`6aecceb`)
+- [x] 3. `ci: add event-intelligence CLI smoke verification step to CI workflow` (`5629f5d`)
+- [x] 4. Diagnose & fix any `ubuntu-latest` CI issues — verified clean on first run (`46877753773`, `ubuntu-latest` green in 19s)
+- [x] 5. `test(portability): add cross-platform Markdown link, video I/O, and CLI smoke tests` (`6ac8c61`)
+- [x] 6. `docs(readme): document cross-platform Windows and Ubuntu CI matrix` (`1091e50`)
+- [x] 7. `docs(roadmap): complete Phase 11p criteria, decision log, and CI log`
+
+### Decision Log (Phase 11p)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Matrix failure policy | (a) Default `fail-fast: true` (cancels sibling OS on first failure); (b) `fail-fast: false` | **(b) `fail-fast: false`** — ensures both Windows and Ubuntu diagnostics are always reported on every PR rather than cancelling one runner mid-flight. |
+| CLI smoke check in CI | (a) Only test CLI via pytest in-process; (b) Add explicit shell step running `uv run --locked event-intelligence --version` and `python -m event_intelligence --help` | **(b) Explicit shell step** — verifies hatchling console-script packaging and PATH wiring on both Windows and Linux runners. |
+| Linux OpenCV shared libraries | (a) Preemptively `apt-get install libgl1`; (b) Test `ubuntu-latest` as-is first and add apt steps only if needed | **(b) Test as-is first** — `opencv-python==4.13.0.92` wheels passed all 287 tests on `ubuntu-latest` in 19s without extra apt overhead. |
+
+### CI & Validation Log (Phase 11p)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`126` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `126 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0` |
+| `uv run --locked pytest -q` | ✅ `287 passed, 62 subtests passed` | full test suite (`3` new portability tests in `tests/test_cross_platform.py`) |
+| Remote CI matrix run `46877753773` | ✅ `checks (ubuntu-latest)` 19s, `checks (windows-latest)` 1m50s | both OS legs passed 100% on first matrix push |
 
 
 
