@@ -36,5 +36,10 @@ jobs:
       - name: Format check
         run: uv run --locked ruff format --check .
 
+      - name: CLI smoke check
+        run: |
+          uv run --locked event-intelligence --version
+          uv run --locked python -m event_intelligence --help
+
       - name: Run full test suite
         run: uv run --locked pytest -v
