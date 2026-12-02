@@ -2952,6 +2952,65 @@ uv run --locked pytest -v
 | `uv run --locked python -m event_intelligence search --db outputs/runs/phase11o_verify/intelligence.db --cameras --json` | ✅ exit 0 | returned `cam_aisle` and `cam_entrance` metadata |
 | `uv run --locked python -m event_intelligence multicam --db outputs/runs/phase11o_verify/intelligence.db --topology outputs/runs/phase11o_verify/multicam/calibrated_topology.yaml --validate-topology` | ✅ exit 0 | `Topology Validation [default_site_topology]: VALID (0 error(s), 0 warning(s))` |
 
+---
+
+## Active Phase: 11p — Cross-Platform CI Matrix (`windows-latest` + `ubuntu-latest`), POSIX Portability & CLI Smoke Verification (2026-12-02)
+
+### Objective
+
+Since Phase CI-0, GitHub Actions CI (`.github/workflows/ci.yml`) has run exclusively on `windows-latest` because OpenCV `VideoWriter` behavior and POSIX path handling had not yet been verified on Linux. This leaves Linux contributors and future Linux deployment environments unverified.
+
+Demonstrable end-to-end outcome: `.github/workflows/ci.yml` runs the full CI contract (`uv sync --locked`, `ruff check .`, `ruff format --check .`, `event-intelligence` CLI smoke checks, and `pytest -v`) across both `windows-latest` and `ubuntu-latest`, any Linux/POSIX portability gaps uncovered are fixed cleanly, cross-platform regression tests protect path/video/CLI invariants, and **both matrix legs pass 100% green on GitHub Actions**.
+
+### Scope
+
+1. **Cross-platform CI workflow (`.github/workflows/ci.yml`):**
+   - Expand `checks` job to a 2-OS matrix (`windows-latest`, `ubuntu-latest`) with `fail-fast: false`.
+   - Add CLI entrypoint smoke verification (`uv run --locked event-intelligence --version` and `uv run --locked python -m event_intelligence --help`) on both OSes.
+   - Install any required Ubuntu OpenCV shared libraries if `ubuntu-latest` requires them.
+2. **POSIX / cross-platform portability fixes:**
+   - Diagnose and fix any test or runtime failures exposed on `ubuntu-latest` (atomic micro-commits per fix).
+3. **Cross-platform portability test suite (`tests/test_cross_platform.py`):**
+   - Verify POSIX forward-slash relative links in Markdown reports (`journey_dossier.md`, `intelligence_report.md`, `comparison_report.md`), OpenCV `make_video` + `VideoSource` round-trip, and unified CLI subcommand dispatch across platforms.
+4. **Documentation:** `README.md` and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| 1 | `.github/workflows/ci.yml` runs `uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke checks, and `pytest -v` on both `windows-latest` and `ubuntu-latest` | ⬜ | — |
+| 2 | Any Linux/POSIX portability issues discovered on `ubuntu-latest` are fixed cleanly without skipping or weakening tests | ⬜ | — |
+| 3 | `tests/test_cross_platform.py` verifies POSIX Markdown link formatting, OpenCV video round-trip, and CLI smoke invariants | ⬜ | — |
+| 4 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) pass 100% | ⬜ | — |
+| 5 | Remote GitHub Actions CI passes 100% green on **both** `checks (windows-latest)` and `checks (ubuntu-latest)` on `HEAD` | ⬜ | — |
+
+### Validation & CI Plan
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked event-intelligence --version
+uv run --locked python -m event_intelligence --help
+uv run --locked pytest -v
+```
+
+### Exclusions (deferred)
+
+- **macOS CI runner (`macos-latest`):** Higher runner minutes cost; Windows + Ubuntu covers both desktop development and Linux server/container targets.
+- **Phase 12 Productization (FastAPI, React dashboard, auth, RTSP, cloud):** Deferred per `AGENTS.md`.
+
+### Micro-Task Breakdown
+
+- [ ] 1. `docs(roadmap): define Phase 11p cross-platform CI matrix and portability scope`
+- [ ] 2. `ci: expand GitHub Actions checks job to windows-latest and ubuntu-latest matrix`
+- [ ] 3. `ci: add event-intelligence CLI smoke verification step to CI workflow`
+- [ ] 4. Diagnose & fix any `ubuntu-latest` CI issues (micro-commits as discovered)
+- [ ] 5. `test(portability): add cross-platform Markdown link, video I/O, and CLI smoke tests`
+- [ ] 6. `docs(readme): document cross-platform Windows and Ubuntu CI matrix`
+- [ ] 7. `docs(roadmap): complete Phase 11p criteria, decision log, and CI log`
+
+
 
 
 
