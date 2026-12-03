@@ -1,0 +1,41 @@
+# Phase 11q: Example declarative batch manifest for multi-run CV sweeps
+# Usage: uv run --locked event-intelligence batch --manifest configs/batch_manifest.yaml
+name: default_surveillance_sweep
+description: >
+  Example single-camera + multi-camera batch sweep with baseline regression gating
+  and automated cross-run trend aggregation.
+output_root: outputs/batches/default_surveillance_sweep
+policy_path: configs/regression_policy.yaml
+fail_on_regression: false
+run_trends: true
+z_score_threshold: 1.5
+
+jobs:
+  - run_id: single_cam_baseline
+    videos:
+      - data/fallback_clips/people-detection.mp4
+    config_path: configs/pipeline.yaml
+    max_frames: 45
+    save_annotated_video: false
+
+  - run_id: single_cam_candidate
+    videos:
+      - data/fallback_clips/people-detection.mp4
+    config_path: configs/pipeline.yaml
+    max_frames: 45
+    save_annotated_video: false
+    baseline_run_id: single_cam_baseline
+
+  - run_id: multicam_sweep
+    videos:
+      - data/fallback_clips/people-detection.mp4
+      - data/fallback_clips/people-detection.mp4
+    cameras:
+      - cam_entrance
+      - cam_aisle
+    config_path: configs/pipeline.yaml
+    topology_path: configs/camera_topology.yaml
+    validate_topology: true
+    auto_calibrate_clocks: true
+    max_frames: 45
+    save_annotated_video: false
