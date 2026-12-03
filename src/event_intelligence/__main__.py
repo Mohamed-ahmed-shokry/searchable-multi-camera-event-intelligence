@@ -28,6 +28,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.evaluation.evaluate_pipeline",
         "Run quantitative MOT17 and qualitative surveillance CV evaluations.",
     ),
+    "batch": (
+        "event_intelligence.batch.__main__",
+        "Execute declarative YAML batch sweeps with regression gating and trends.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
