@@ -63,8 +63,9 @@ uv run --locked python cv_projects/01_video_inspection/scripts/inspect_video.py 
 ```
 
 Continuous integration (GitHub Actions, `.github/workflows/ci.yml`) runs exactly
-these checks — `uv sync --locked`, both ruff gates, and `pytest` — on every push,
-pull request, and manual dispatch, on `windows-latest` (the development OS).
+these checks — `uv sync --locked`, both ruff gates, `event-intelligence` CLI smoke
+verification, and `pytest -v` — on every push, pull request, and manual dispatch
+across a cross-platform matrix (`windows-latest` and `ubuntu-latest`).
 
 After inspecting real footage, validate the produced `video_info.json` against
 the published dataset specs:
@@ -370,7 +371,7 @@ These can be valuable later, but the first priority is a working CV intelligence
 
 ## Repository Status
 
-The repository has completed **Phase 0 (Foundation)**, **Phase 1 (Video Inspection & Dataset Validation)**, **Phase 2 (Person Detection)**, **Phase 3 (Person Tracking & Early Quantitative MOT17 Checkpoint)**, **Phase 4 (Trajectory Extraction)**, **Phase 5 (Zone and Line Reasoning)**, **Phase 6 (Dwell-Time Events)**, **Phase 7 (Visual Evidence)**, **Phase 8 (Heatmaps and Analytics)**, **Phase 9 (CV Evaluation)**, **Phase 10 (Searchable Outputs)**, and **Phase 11/11c/11d/11e/11f/11g/11h/11i/11j/11k/11l/11m/11n/11o (CV Pipeline Integration, Multi-Camera Intelligence, Automated Behavioral Insights, Dynamic Video Evidence Clips & Storyboards, Crowd Occupancy/Tailgating/Proximity Search, Temporal Activity Histograms/Polygon Search/Incident Bundling, Multi-Run Comparison & Baseline Analytics, True Camera Metadata Persistence & Automated CV Regression Gates, Multi-Camera Spatial-Temporal Correlation & Cross-Camera Transition Analytics, Cross-Camera Correlation Persistence & Unified Search Integration, Cross-Camera Journey Dossiers/Forensic Bundles & Unified Executive Multi-Camera Reporting, Multi-Camera Correlation Comparison/Pair Flow Diffs & Cross-Camera Regression Gates, Multi-Camera Topology Validation & Automated Clock-Skew Calibration, and Unified Top-Level CLI Dispatcher & Multi-Camera Pipeline Preflight Calibration)**.
+The repository has completed **Phase 0 (Foundation)**, **Phase 1 (Video Inspection & Dataset Validation)**, **Phase 2 (Person Detection)**, **Phase 3 (Person Tracking & Early Quantitative MOT17 Checkpoint)**, **Phase 4 (Trajectory Extraction)**, **Phase 5 (Zone and Line Reasoning)**, **Phase 6 (Dwell-Time Events)**, **Phase 7 (Visual Evidence)**, **Phase 8 (Heatmaps and Analytics)**, **Phase 9 (CV Evaluation)**, **Phase 10 (Searchable Outputs)**, and **Phase 11/11c/11d/11e/11f/11g/11h/11i/11j/11k/11l/11m/11n/11o/11p (CV Pipeline Integration, Multi-Camera Intelligence, Automated Behavioral Insights, Dynamic Video Evidence Clips & Storyboards, Crowd Occupancy/Tailgating/Proximity Search, Temporal Activity Histograms/Polygon Search/Incident Bundling, Multi-Run Comparison & Baseline Analytics, True Camera Metadata Persistence & Automated CV Regression Gates, Multi-Camera Spatial-Temporal Correlation & Cross-Camera Transition Analytics, Cross-Camera Correlation Persistence & Unified Search Integration, Cross-Camera Journey Dossiers/Forensic Bundles & Unified Executive Multi-Camera Reporting, Multi-Camera Correlation Comparison/Pair Flow Diffs & Cross-Camera Regression Gates, Multi-Camera Topology Validation & Automated Clock-Skew Calibration, Unified Top-Level CLI Dispatcher & Multi-Camera Pipeline Preflight Calibration, and Cross-Platform Windows + Ubuntu CI Matrix Verification)**.
 
 Completed capabilities:
 

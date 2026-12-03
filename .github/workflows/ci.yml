@@ -1,8 +1,7 @@
 name: ci
 
-# Phase CI-0 contract: sync the locked environment, lint, format-check, test.
-# Windows runner because it matches the development OS where OpenCV MJPG
-# VideoWriter fixtures were verified (see docs/ROADMAP.md decision log).
+# Cross-platform CI contract: sync the locked environment, lint, format-check,
+# CLI smoke-test, and run the full pytest suite on both Windows and Ubuntu.
 on:
   push:
     branches: ["**"]
@@ -11,7 +10,11 @@ on:
 
 jobs:
   checks:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       UV_LINK_MODE: copy
@@ -32,6 +35,11 @@ jobs:
 
       - name: Format check
         run: uv run --locked ruff format --check .
+
+      - name: CLI smoke check
+        run: |
+          uv run --locked event-intelligence --version
+          uv run --locked python -m event_intelligence --help
 
       - name: Run full test suite
         run: uv run --locked pytest -v
