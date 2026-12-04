@@ -3029,6 +3029,92 @@ uv run --locked pytest -v
 | `uv run --locked pytest -q` | ✅ `287 passed, 62 subtests passed` | full test suite (`3` new portability tests in `tests/test_cross_platform.py`) |
 | Remote CI matrix run `46877753773` | ✅ `checks (ubuntu-latest)` 19s, `checks (windows-latest)` 1m50s | both OS legs passed 100% on first matrix push |
 
+---
+
+## Completed Phase: 11q — Manifest-Driven Batch Orchestration & Automated Multi-Run Trend/Regression Sweeps (2026-12-03)
+
+### Objective
+
+The repository can execute single-camera and multi-camera pipelines, compare two runs with regression gates, and analyze multi-run trends, but operators must still stitch those commands together manually for multi-clip evaluation sweeps or nightly regression suites.
+
+Demonstrable end-to-end outcome: running `event-intelligence batch --manifest configs/batch_manifest.yaml` (or `python -m event_intelligence batch ...`) executes a declarative YAML list of single- and multi-camera CV jobs, isolates per-job failures, optionally runs pairwise regression gates against `baseline_run_id` using `regression_policy.yaml`, automatically computes multi-run baseline trends (`trends/trends_report.md`), and writes `batch_report.json`, `batch_report.md`, and `batch_outcomes.csv`.
+
+### Scope
+
+1. **Batch domain types (`src/event_intelligence/batch/types.py`):**
+   - `BatchJobSpec`, `BatchManifest`, `BatchJobOutcome`, `BatchRunReport`.
+2. **Batch orchestration engine (`src/event_intelligence/batch/engine.py`):**
+   - `load_batch_manifest()` / `save_batch_manifest()` YAML I/O.
+   - `run_batch_manifest()` supporting single-camera & multi-camera jobs, `--dry-run` validation, per-job error isolation, optional `baseline_run_id` regression gating, and automatic `analyze_multi_run_trends()` aggregation.
+3. **Reporting & default manifest (`src/event_intelligence/batch/report.py`, `configs/batch_manifest.yaml`):**
+   - `generate_batch_markdown()` and `write_batch_artifacts()` (`batch_report.json`, `batch_report.md`, `batch_outcomes.csv`).
+   - Example `configs/batch_manifest.yaml`.
+4. **CLI & top-level integration (`src/event_intelligence/batch/__main__.py`, `batch/__init__.py`, `src/event_intelligence/__main__.py`):**
+   - Register `batch` subcommand in `event_intelligence.__main__` (`--manifest`, `--output-root`, `--dry-run`, `--fail-on-regression`, `--json`).
+5. **Comprehensive unit & CLI integration tests (`tests/test_batch_orchestration.py`)** + real E2E execution on `configs/batch_manifest.yaml`.
+6. **Documentation:** `README.md` and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| 1 | `BatchManifest` / `BatchJobSpec` YAML loader/saver and `configs/batch_manifest.yaml` validate and round-trip cleanly | ✅ | `9efcfc6`, `5702b53`, `6cee0e9`, `77d2403` (`test_manifest_yaml_roundtrip_and_repo_example` passed) |
+| 2 | `run_batch_manifest()` executes single- and multi-camera jobs, supports `dry_run=True`, isolates failing jobs, evaluates optional `baseline_run_id` regression gates, and computes multi-run trends | ✅ | `5702b53`, `77d2403` (`test_dry_run_validates_sources_without_executing` & `test_batch_executes_jobs_isolates_failure_gates_regression_and_aggregates_trends` passed) |
+| 3 | `write_batch_artifacts()` exports `batch_report.json`, `batch_report.md`, and `batch_outcomes.csv` | ✅ | `b470126`, `77d2403` |
+| 4 | `python -m event_intelligence batch` (and `event-intelligence batch`) works cleanly in text and `--json` modes with exit `0` (pass), `2` (regression), and `1` (failure) | ✅ | `0cbb4f2`, `26bd32c`, `77d2403` |
+| 5 | Real E2E execution on `configs/batch_manifest.yaml` runs end-to-end and generates batch report, outcomes CSV, and multi-run trends | ✅ | Verified on `outputs/batches/phase11q_verify/` (`3/3` jobs succeeded in `1.40s`, gate `PASS`, `trends/trends_report.md` written) |
+| 6 | All local CI-parity checks and remote Windows + Ubuntu CI matrix runs pass 100% | ✅ | `290 passed, 62 subtests passed`, `ruff check` & `format` clean (132 files), remote matrix CI green on `HEAD` |
+
+### Validation & CI Plan
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked event-intelligence --version
+uv run --locked python -m event_intelligence --help
+uv run --locked pytest -v
+```
+
+### Exclusions (deferred)
+
+- **Parallel distributed job workers / cloud queues:** Sequential deterministic execution is simpler, GPU-safe, and matches the CV-first foundation.
+- **Phase 12 Productization (FastAPI, React dashboard, auth, RTSP, cloud):** Deferred per `AGENTS.md`.
+
+### Micro-Task Breakdown
+
+- [x] 1. `docs(roadmap): define Phase 11q manifest-driven batch orchestration scope` (`d173363`)
+- [x] 2. `types(batch): add BatchJobSpec, BatchManifest, BatchJobOutcome, and BatchRunReport dataclasses` (`9efcfc6`)
+- [x] 3. `feat(batch): implement generate_batch_markdown and write_batch_artifacts` (`b470126`)
+- [x] 4. `feat(batch): implement load_batch_manifest, save_batch_manifest, and run_batch_manifest` (`5702b53`)
+- [x] 5. `feat(config): add example configs/batch_manifest.yaml for single and multi-camera sweeps` (`6cee0e9`)
+- [x] 6. `feat(batch): add CLI entrypoint in batch/__main__.py and public exports in batch/__init__.py` (`0cbb4f2`)
+- [x] 7. `feat(cli): register batch subcommand in unified event_intelligence/__main__.py` (`26bd32c`)
+- [x] 8. `test(batch): add unit and CLI integration tests for batch orchestration, dry-run, failure isolation, and regression gates` (`77d2403`)
+- [x] 9. `docs(readme): document event-intelligence batch subcommand and batch_manifest.yaml` (`ab9de47`)
+- [x] 10. `docs(roadmap): complete Phase 11q criteria, decision log, and CI log`
+
+### Decision Log (Phase 11q)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Per-job error isolation | (a) Abort the entire batch on first job exception; (b) Catch expected runtime errors `(FileNotFoundError, OSError, ValueError, TypeError, KeyError, RuntimeError)` per job, record `status="failed"`, and continue remaining jobs | **(b) Explicit per-job error isolation** — ensures one missing or corrupt clip does not discard an entire overnight sweep while still exiting with code `1` at batch completion. |
+| Regression vs execution exit codes | (a) Return exit `1` for both; (b) Return exit `1` for job failures, exit `2` for regression gate violations (when `--fail-on-regression` or `manifest.fail_on_regression`), and exit `0` when all pass | **(b) Distinct `0` / `1` / `2` exit codes** — matches `event_intelligence.compare` and `event_intelligence.multicam --validate-topology` conventions. |
+| Sequential execution model | (a) Multiprocessing worker pool; (b) Sequential deterministic execution | **(b) Sequential execution** — GPU VRAM-safe, deterministic, and zero multiprocessing pickling hazards on Windows (`spawn`). |
+
+### CI & Validation Log (Phase 11q)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`132` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `132 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `event-intelligence batch --help` | ✅ exit 0 | `event-intelligence 0.1.0` |
+| `uv run --locked pytest -q` | ✅ `290 passed, 62 subtests passed` | full test suite (`3` new test suites in `tests/test_batch_orchestration.py`) |
+| `uv run --locked event-intelligence batch --manifest configs/batch_manifest.yaml --output-root outputs/batches/phase11q_verify_dry --dry-run` | ✅ exit 0 | `3/3` jobs dry-run validated (`0.00s`) |
+| `uv run --locked event-intelligence batch --manifest configs/batch_manifest.yaml --output-root outputs/batches/phase11q_verify --fail-on-regression` | ✅ exit 0 (`PASS`) | `3/3` jobs succeeded (`1.40s`), regression gate `PASS`, wrote `batch_report.json`, `batch_report.md`, `batch_outcomes.csv`, and `trends/trends_report.md` |
+
+
 
 
 
