@@ -23,8 +23,8 @@ from event_intelligence.catalog.types import (
 )
 
 
-def resolve_evidence_path(run_dir: Path, raw_path: str) -> str:
-    """Resolve a stored evidence path relative to ``run_dir`` or as an existing path."""
+def resolve_evidence_path(run_dir: Path, raw_path: str, *, camera_id: str = "") -> str:
+    """Resolve a stored evidence path relative to ``run_dir`` or its camera subdir."""
     cleaned = raw_path.strip()
     if not cleaned:
         return ""
@@ -34,6 +34,10 @@ def resolve_evidence_path(run_dir: Path, raw_path: str) -> str:
     rel = (run_dir / candidate).resolve()
     if rel.exists():
         return rel.as_posix()
+    if camera_id.strip():
+        cam_rel = (run_dir / "cameras" / camera_id.strip() / candidate).resolve()
+        if cam_rel.exists():
+            return cam_rel.as_posix()
     cwd_candidate = candidate.resolve()
     if cwd_candidate.exists():
         return cwd_candidate.as_posix()
@@ -159,9 +163,11 @@ def search_catalog_events(
                             video_clip_path=clip_raw,
                             storyboard_path=str(row[11] or ""),
                             resolved_snapshot_path=resolve_evidence_path(
-                                run_dir, snap_raw
+                                run_dir, snap_raw, camera_id=str(row[1] or "")
                             ),
-                            resolved_clip_path=resolve_evidence_path(run_dir, clip_raw),
+                            resolved_clip_path=resolve_evidence_path(
+                                run_dir, clip_raw, camera_id=str(row[1] or "")
+                            ),
                         )
                     )
                     matched_runs.add(run_dir.as_posix())

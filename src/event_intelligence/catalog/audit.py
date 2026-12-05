@@ -93,11 +93,13 @@ def audit_run(run_dir: str | Path) -> RunAuditResult:
 
             if "events" in tables:
                 cols = _column_names(conn, "events")
+                has_cam = "camera_id" in cols
                 present_ev_cols = [
                     (col, label) for col, label in _EVIDENCE_COLUMNS if col in cols
                 ]
                 select_fields = [
                     "event_id",
+                    "camera_id" if has_cam else "''",
                     "start_time",
                     "end_time",
                     "duration_seconds",
@@ -108,9 +110,10 @@ def audit_run(run_dir: str | Path) -> RunAuditResult:
 
                 for row in rows:
                     event_id = str(row[0])
-                    start_t = float(row[1])
-                    end_t = float(row[2])
-                    dur = float(row[3])
+                    cam_id = str(row[1] or "")
+                    start_t = float(row[2])
+                    end_t = float(row[3])
+                    dur = float(row[4])
                     if dur < 0.0 or end_t < start_t:
                         findings.append(
                             RunAuditFinding(
@@ -125,12 +128,14 @@ def audit_run(run_dir: str | Path) -> RunAuditResult:
                             )
                         )
 
-                    for idx, (_, label) in enumerate(present_ev_cols, start=4):
+                    for idx, (_, label) in enumerate(present_ev_cols, start=5):
                         raw_path = str(row[idx] or "").strip()
                         if not raw_path:
                             continue
                         checked += 1
-                        target = Path(resolve_evidence_path(resolved, raw_path))
+                        target = Path(
+                            resolve_evidence_path(resolved, raw_path, camera_id=cam_id)
+                        )
                         if not target.is_file():
                             missing += 1
                             findings.append(
