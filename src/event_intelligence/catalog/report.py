@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from event_intelligence.catalog.types import (
+    CatalogAuditReport,
     CatalogIndex,
     FederatedSearchReport,
 )
@@ -189,3 +190,81 @@ def generate_federated_search_markdown(report: FederatedSearchReport) -> str:
             )
 
     return "\n".join(lines) + "\n"
+
+
+def generate_catalog_audit_markdown(report: CatalogAuditReport) -> str:
+    """Render a human-readable Markdown summary of a ``CatalogAuditReport``."""
+    overall = "PASS" if report.all_passed else "FAIL"
+    lines = [
+        f"# Multi-Run Evidence Integrity Audit ({overall})",
+        "",
+        f"- **Roots:** {', '.join(f'`{r}`' for r in report.roots) or '(none)'}",
+        (
+            f"- **Runs Audited:** {report.total_runs} "
+            f"({report.passed_runs} pass, {report.warned_runs} warn, "
+            f"{report.failed_runs} fail)"
+        ),
+        (
+            f"- **Evidence Paths Checked:** {report.total_checked_evidence} "
+            f"(missing: {report.total_missing_evidence}, "
+            f"empty: {report.total_empty_evidence})"
+        ),
+        "",
+    ]
+
+    if not report.run_results:
+        lines.append("_No pipeline runs were discovered to audit._")
+        return "\n".join(lines) + "\n"
+
+    lines.extend(
+        [
+            "| Run ID | Status | Checked Evidence | Missing | Empty | Errors | Warnings |",
+            "|--------|--------|------------------|---------|-------|--------|----------|",
+        ]
+    )
+    for res in report.run_results:
+        lines.append(
+            f"| `{res.run_id}` | **{res.status.upper()}** | "
+            f"{res.checked_evidence_paths} | {res.missing_evidence_paths} | "
+            f"{res.empty_evidence_paths} | {res.error_count} | {res.warning_count} |"
+        )
+
+    all_findings = [f for r in report.run_results for f in r.findings]
+    if all_findings:
+        lines.extend(["", "## Findings", ""])
+        for f in all_findings:
+            lines.append(
+                f"- **[{f.severity.upper()}]** `{f.run_id}` (`{f.category}`): {f.message}"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def write_catalog_audit_artifacts(
+    report: CatalogAuditReport,
+    output_dir: str | Path,
+) -> dict[str, Path]:
+    """Write ``catalog_audit.json``, ``catalog_audit_findings.csv``, and ``catalog_audit_report.md``."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    json_path = out / "catalog_audit.json"
+    json_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+
+    csv_path = out / "catalog_audit_findings.csv"
+    fieldnames = ["run_id", "severity", "category", "message", "artifact_path"]
+    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        for res in report.run_results:
+            for finding in res.findings:
+                writer.writerow(finding.to_dict())
+
+    md_path = out / "catalog_audit_report.md"
+    md_path.write_text(generate_catalog_audit_markdown(report), encoding="utf-8")
+
+    return {
+        "json": json_path,
+        "csv": csv_path,
+        "markdown": md_path,
+    }
