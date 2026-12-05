@@ -16,6 +16,7 @@ from event_intelligence.catalog.discovery import (
 )
 from event_intelligence.catalog.types import (
     FederatedEventHit,
+    FederatedInsightHit,
     FederatedSearchReport,
 )
 
@@ -193,4 +194,115 @@ def search_catalog_events(
         matched_runs=len(matched_runs),
         filters=filters,
         events=tuple(hits),
+    )
+
+
+def search_catalog_insights(
+    roots: Sequence[str | Path] | str | Path,
+    *,
+    insight_type: str | None = None,
+    severity: str | None = None,
+    zone_id: str | None = None,
+    camera_id: str | None = None,
+    run_id_filter: str | None = None,
+    limit: int | None = None,
+    recursive: bool = True,
+) -> FederatedSearchReport:
+    """Execute a federated behavioral-insight query across all healthy runs."""
+    normalized = _normalize_roots(roots)
+    run_dirs = discover_run_dirs(normalized, recursive=recursive)
+
+    hits: list[FederatedInsightHit] = []
+    matched_runs: set[str] = set()
+    scanned = 0
+
+    for run_dir in run_dirs:
+        run_id = run_dir.name
+        if not _matches_run_filter(run_id, run_id_filter):
+            continue
+        db_path = run_dir / "intelligence.db"
+        if not db_path.is_file():
+            continue
+        scanned += 1
+        try:
+            with closing(sqlite3.connect(str(db_path))) as conn:
+                tables = _table_names(conn)
+                if "insights" not in tables:
+                    continue
+                cols = _column_names(conn, "insights")
+                has_cam = "camera_id" in cols
+
+                clauses: list[str] = []
+                params: list[Any] = []
+                if insight_type is not None:
+                    clauses.append("insight_type = ?")
+                    params.append(insight_type)
+                if severity is not None:
+                    clauses.append("LOWER(severity) = LOWER(?)")
+                    params.append(severity)
+                if zone_id is not None:
+                    clauses.append("zone_id = ?")
+                    params.append(zone_id)
+                if camera_id is not None:
+                    if not has_cam:
+                        continue
+                    clauses.append("camera_id = ?")
+                    params.append(camera_id)
+
+                cam_expr = "camera_id" if has_cam else "''"
+                sql = (
+                    f"SELECT insight_id, {cam_expr}, insight_type, severity, "
+                    "track_id, zone_id, start_time, end_time, duration, description "
+                    "FROM insights"
+                )
+                if clauses:
+                    sql += " WHERE " + " AND ".join(clauses)
+                sql += " ORDER BY start_time ASC, insight_id ASC"
+
+                rows = conn.execute(sql, params).fetchall()
+                for row in rows:
+                    hits.append(
+                        FederatedInsightHit(
+                            run_id=run_id,
+                            run_dir=run_dir.as_posix(),
+                            insight_id=str(row[0]),
+                            camera_id=str(row[1] or ""),
+                            insight_type=str(row[2]),
+                            severity=str(row[3]),
+                            track_id=int(row[4]) if row[4] is not None else None,
+                            zone_id=str(row[5] or ""),
+                            start_time=float(row[6]),
+                            end_time=float(row[7]),
+                            duration=float(row[8]),
+                            description=str(row[9] or ""),
+                        )
+                    )
+                    matched_runs.add(run_dir.as_posix())
+        except (sqlite3.DatabaseError, OSError):
+            continue
+
+    hits.sort(key=lambda h: (h.start_time, h.run_id, h.insight_id))
+    if limit is not None and limit >= 0:
+        hits = hits[:limit]
+        matched_runs = {h.run_dir for h in hits}
+
+    filters: dict[str, Any] = {
+        k: v
+        for k, v in {
+            "insight_type": insight_type,
+            "severity": severity,
+            "zone_id": zone_id,
+            "camera_id": camera_id,
+            "run_id_filter": run_id_filter,
+            "limit": limit,
+        }.items()
+        if v is not None
+    }
+    return FederatedSearchReport(
+        roots=tuple(p.as_posix() for p in normalized),
+        query_kind="insights",
+        scanned_runs=scanned,
+        matched_runs=len(matched_runs),
+        filters=filters,
+        insights=tuple(hits),
     )
