@@ -6,7 +6,10 @@ import csv
 import json
 from pathlib import Path
 
-from event_intelligence.catalog.types import CatalogIndex
+from event_intelligence.catalog.types import (
+    CatalogIndex,
+    FederatedSearchReport,
+)
 
 
 def generate_catalog_index_markdown(index: CatalogIndex) -> str:
@@ -117,3 +120,72 @@ def write_catalog_index_artifacts(
         "csv": csv_path,
         "markdown": md_path,
     }
+
+
+def generate_federated_search_markdown(report: FederatedSearchReport) -> str:
+    """Render a human-readable Markdown summary of a ``FederatedSearchReport``."""
+    filter_pairs = ", ".join(f"`{k}={v}`" for k, v in sorted(report.filters.items()))
+    lines = [
+        f"# Federated Search Report ({report.query_kind})",
+        "",
+        f"- **Roots:** {', '.join(f'`{r}`' for r in report.roots) or '(none)'}",
+        (
+            f"- **Coverage:** {report.matched_runs}/{report.scanned_runs} runs matched · "
+            f"{report.total_hits} hits"
+        ),
+        f"- **Filters:** {filter_pairs or '(none)'}",
+        "",
+    ]
+
+    if report.total_hits == 0:
+        lines.append("_No matching records found across discovered runs._")
+        return "\n".join(lines) + "\n"
+
+    if report.query_kind == "events":
+        lines.extend(
+            [
+                "| Run ID | Event ID | Type | Camera | Track | Zone | Window (s) | Duration (s) | Clip |",
+                "|--------|----------|------|--------|-------|------|------------|--------------|------|",
+            ]
+        )
+        for hit in report.events:
+            cam = hit.camera_id or "-"
+            has_clip = "yes" if hit.video_clip_path else "-"
+            lines.append(
+                f"| `{hit.run_id}` | `{hit.event_id}` | `{hit.event_type}` | {cam} | "
+                f"{hit.track_id} | `{hit.zone_id}` | "
+                f"{hit.start_time:.2f}–{hit.end_time:.2f} | "
+                f"{hit.duration_seconds:.2f} | {has_clip} |"
+            )
+    elif report.query_kind == "insights":
+        lines.extend(
+            [
+                "| Run ID | Insight ID | Type | Severity | Camera | Zone | Window (s) | Description |",
+                "|--------|------------|------|----------|--------|------|------------|-------------|",
+            ]
+        )
+        for hit in report.insights:
+            cam = hit.camera_id or "-"
+            zone = f"`{hit.zone_id}`" if hit.zone_id else "-"
+            desc = hit.description.replace("|", "/")
+            lines.append(
+                f"| `{hit.run_id}` | `{hit.insight_id}` | `{hit.insight_type}` | "
+                f"**{hit.severity}** | {cam} | {zone} | "
+                f"{hit.start_time:.2f}–{hit.end_time:.2f} | {desc} |"
+            )
+    elif report.query_kind == "journeys":
+        lines.extend(
+            [
+                "| Run ID | Journey ID | Hops | Cameras | Window (s) | Span (s) | Mean Conf |",
+                "|--------|------------|------|---------|------------|----------|-----------|",
+            ]
+        )
+        for hit in report.journeys:
+            cams = " -> ".join(hit.cameras) if hit.cameras else "-"
+            lines.append(
+                f"| `{hit.run_id}` | `{hit.journey_id}` | {hit.hop_count} | "
+                f"{cams} | {hit.start_time:.2f}–{hit.end_time:.2f} | "
+                f"{hit.total_duration_seconds:.2f} | {hit.mean_confidence:.3f} |"
+            )
+
+    return "\n".join(lines) + "\n"
