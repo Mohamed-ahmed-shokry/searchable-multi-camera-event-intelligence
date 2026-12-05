@@ -1,0 +1,181 @@
+"""Unit and CLI integration tests for Phase 11r multi-run catalog, federated search, and audit."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from event_intelligence.catalog import (
+    build_catalog_index,
+    discover_run_dirs,
+    inspect_run_entry,
+)
+from event_intelligence.storage.search_events import SCHEMA_DDL
+
+
+def _create_sample_run(
+    run_dir: Path,
+    *,
+    cameras: list[str] | None = None,
+    events: list[tuple] | None = None,
+    insights: list[tuple] | None = None,
+    journeys: list[tuple] | None = None,
+    write_metadata: bool = True,
+    create_evidence_files: bool = True,
+) -> Path:
+    """Create a synthetic pipeline run directory with a valid intelligence.db."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if write_metadata:
+        (run_dir / "run_config.yaml").write_text("model: yolo11m\n", encoding="utf-8")
+        (run_dir / "analytics_summary.json").write_text(
+            json.dumps({"total_events": len(events or [])}),
+            encoding="utf-8",
+        )
+        (run_dir / "intelligence_report.md").write_text("# Report\n", encoding="utf-8")
+
+    db_path = run_dir / "intelligence.db"
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        conn.executescript(SCHEMA_DDL)
+        for cam in cameras or ["cam_a"]:
+            conn.execute(
+                "INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (cam, f"{cam}.mp4", 10.0, 640, 480, 100, "2026-12-05T00:00:00Z"),
+            )
+            conn.execute(
+                "INSERT INTO tracks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (1, cam, 0, 50, 51, 5.1, 51, 120.0),
+            )
+
+        for ev in events or []:
+            conn.execute(
+                "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ev,
+            )
+            if create_evidence_files:
+                for raw_path in ev[8:12]:
+                    if raw_path:
+                        target = run_dir / raw_path
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(b"fake-media-bytes")
+
+        for ins in insights or []:
+            conn.execute(
+                "INSERT INTO insights VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ins,
+            )
+
+        for jr in journeys or []:
+            conn.execute(
+                "INSERT INTO cross_camera_journeys VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                jr,
+            )
+        conn.commit()
+    return run_dir
+
+
+class TestCatalogDiscoveryAndIndex(unittest.TestCase):
+    """Tests for run discovery, indexing, and corrupt/partial DB isolation."""
+
+    def test_discover_flat_and_nested_deduplicated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_a = _create_sample_run(root / "runs" / "run_alpha")
+            run_b = _create_sample_run(root / "batches" / "nightly" / "run_beta")
+
+            found = discover_run_dirs([root / "runs", root / "batches", run_a])
+            self.assertEqual(found, [run_a.resolve(), run_b.resolve()])
+
+            non_rec = discover_run_dirs([root / "batches"], recursive=False)
+            self.assertEqual(non_rec, [])
+
+    def test_build_catalog_index_and_corrupt_db_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_sample_run(
+                root / "run_good",
+                cameras=["entrance", "concourse"],
+                events=[
+                    (
+                        "evt_0001",
+                        "entrance",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        1.0,
+                        6.0,
+                        5.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "clips/evt_0001_1.mp4",
+                        "",
+                    )
+                ],
+                insights=[
+                    (
+                        "ins_0001",
+                        "entrance",
+                        "loitering",
+                        "high",
+                        1,
+                        "lobby",
+                        1.0,
+                        6.0,
+                        5.0,
+                        "Extended dwell in lobby",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    )
+                ],
+                journeys=[
+                    (
+                        "jr_0001",
+                        "site_a",
+                        2,
+                        json.dumps(["entrance", "concourse"]),
+                        1.0,
+                        12.0,
+                        11.0,
+                        0.91,
+                        "[]",
+                    )
+                ],
+            )
+            bad_dir = root / "run_corrupt"
+            bad_dir.mkdir(parents=True)
+            (bad_dir / "intelligence.db").write_text(
+                "not a valid sqlite database", encoding="utf-8"
+            )
+
+            index = build_catalog_index(root)
+            self.assertEqual(index.total_runs, 2)
+            self.assertEqual(index.healthy_runs, 1)
+            self.assertEqual(index.unhealthy_runs, 1)
+            self.assertEqual(index.total_events, 1)
+            self.assertEqual(index.total_tracks, 2)
+            self.assertEqual(index.total_insights, 1)
+            self.assertEqual(index.total_journeys, 1)
+            self.assertEqual(index.total_clips, 1)
+
+            good_entry = next(r for r in index.runs if r.run_id == "run_good")
+            self.assertTrue(good_entry.schema_ok)
+            self.assertEqual(good_entry.camera_ids, ("concourse", "entrance"))
+            self.assertTrue(good_entry.has_config)
+            self.assertTrue(good_entry.has_analytics)
+            self.assertTrue(good_entry.has_report)
+
+            bad_entry = next(r for r in index.runs if r.run_id == "run_corrupt")
+            self.assertFalse(bad_entry.schema_ok)
+            self.assertIsNotNone(bad_entry.error)
+
+    def test_inspect_run_entry_missing_db(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = inspect_run_entry(Path(tmp) / "empty_run")
+            self.assertFalse(entry.schema_ok)
+            self.assertEqual(entry.error, "Missing intelligence.db")
