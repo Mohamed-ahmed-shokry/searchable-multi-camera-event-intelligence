@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
+from event_intelligence.__main__ import main as cli_main
 from event_intelligence.catalog import (
     audit_catalog,
     build_catalog_index,
@@ -424,3 +426,194 @@ class TestCatalogAuditAndReports(unittest.TestCase):
             for p in (*idx_paths.values(), *aud_paths.values()):
                 self.assertTrue(p.is_file(), f"Expected exported artifact: {p}")
                 self.assertGreater(p.stat().st_size, 0)
+
+
+class TestCatalogCli(unittest.TestCase):
+    """CLI integration tests for ``event-intelligence catalog``."""
+
+    def test_cli_index_search_and_audit_exit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_sample_run(
+                root / "run_ok",
+                cameras=["cam_a"],
+                events=[
+                    (
+                        "evt_0001",
+                        "cam_a",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        1.0,
+                        5.0,
+                        4.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                insights=[
+                    (
+                        "ins_0001",
+                        "cam_a",
+                        "loitering",
+                        "medium",
+                        1,
+                        "lobby",
+                        1.0,
+                        5.0,
+                        4.0,
+                        "Dwell alert",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    )
+                ],
+                journeys=[
+                    (
+                        "jr_0001",
+                        "site",
+                        2,
+                        json.dumps(["cam_a", "cam_b"]),
+                        1.0,
+                        9.0,
+                        8.0,
+                        0.9,
+                        "[]",
+                    )
+                ],
+            )
+            _create_sample_run(
+                root / "run_broken_evidence",
+                cameras=["cam_a"],
+                events=[
+                    (
+                        "evt_0002",
+                        "cam_a",
+                        "zone_entry",
+                        2,
+                        "lobby",
+                        2.0,
+                        2.0,
+                        0.0,
+                        "snapshots/missing.jpg",
+                        "",
+                        "",
+                        "",
+                    )
+                ],
+                create_evidence_files=False,
+            )
+
+            # 1. Index --json + --output-dir
+            out_dir = root / "out"
+            buf_idx = io.StringIO()
+            with redirect_stdout(buf_idx):
+                rc_idx = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--output-dir",
+                        str(out_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_idx, 0)
+            idx_payload = json.loads(buf_idx.getvalue())
+            self.assertEqual(idx_payload["total_runs"], 2)
+            self.assertTrue((out_dir / "catalog_index.json").is_file())
+            self.assertTrue((out_dir / "catalog_runs.csv").is_file())
+            self.assertTrue((out_dir / "catalog_report.md").is_file())
+
+            # 2. --search-events --json
+            buf_ev = io.StringIO()
+            with redirect_stdout(buf_ev):
+                rc_ev = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--search-events",
+                        "--event-type",
+                        "dwell_time_event",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_ev, 0)
+            self.assertEqual(json.loads(buf_ev.getvalue())["total_hits"], 1)
+
+            # 3. --search-insights Markdown
+            buf_ins = io.StringIO()
+            with redirect_stdout(buf_ins):
+                rc_ins = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--search-insights",
+                        "--severity",
+                        "medium",
+                    ]
+                )
+            self.assertEqual(rc_ins, 0)
+            self.assertIn("Federated Search Report (insights)", buf_ins.getvalue())
+
+            # 4. --search-journeys --json
+            buf_jr = io.StringIO()
+            with redirect_stdout(buf_jr):
+                rc_jr = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--search-journeys",
+                        "--min-hops",
+                        "2",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_jr, 0)
+            self.assertEqual(json.loads(buf_jr.getvalue())["total_hits"], 1)
+
+            # 5. --audit --fail-on-issues returns exit 2 when run_broken_evidence fails
+            buf_aud = io.StringIO()
+            with redirect_stdout(buf_aud):
+                rc_aud = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--audit",
+                        "--fail-on-issues",
+                        "--output-dir",
+                        str(out_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_aud, 2)
+            aud_payload = json.loads(buf_aud.getvalue())
+            self.assertEqual(aud_payload["failed_runs"], 1)
+            self.assertTrue((out_dir / "catalog_audit.json").is_file())
+            self.assertTrue((out_dir / "catalog_audit_findings.csv").is_file())
+            self.assertTrue((out_dir / "catalog_audit_report.md").is_file())
+
+            # 6. --audit --run-id run_ok --fail-on-issues returns exit 0
+            buf_ok = io.StringIO()
+            with redirect_stdout(buf_ok):
+                rc_ok = cli_main(
+                    [
+                        "catalog",
+                        "--roots",
+                        str(root),
+                        "--audit",
+                        "--run-id",
+                        "run_ok",
+                        "--fail-on-issues",
+                    ]
+                )
+            self.assertEqual(rc_ok, 0)
+            self.assertIn("PASS", buf_ok.getvalue())
