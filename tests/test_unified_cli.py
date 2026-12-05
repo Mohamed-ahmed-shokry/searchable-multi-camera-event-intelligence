@@ -33,7 +33,15 @@ class TestUnifiedCliDispatcher(unittest.TestCase):
             rc = cli_main(["--help"])
         self.assertEqual(rc, 0)
         out = buf_help.getvalue()
-        for sub in ("pipeline", "search", "multicam", "compare", "evaluate"):
+        for sub in (
+            "pipeline",
+            "search",
+            "multicam",
+            "compare",
+            "evaluate",
+            "batch",
+            "catalog",
+        ):
             self.assertIn(sub, out)
 
         buf_empty = io.StringIO()
@@ -63,6 +71,8 @@ class TestUnifiedCliDispatcher(unittest.TestCase):
             "compare",
             "evaluate",
             "evaluation",
+            "batch",
+            "catalog",
         ):
             with self.subTest(subcommand=sub):
                 buf = io.StringIO()
