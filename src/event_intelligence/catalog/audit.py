@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 
-from event_intelligence.catalog.discovery import _column_names, _table_names
+from event_intelligence.catalog.discovery import (
+    _column_names,
+    _normalize_roots,
+    _table_names,
+    discover_run_dirs,
+)
 from event_intelligence.catalog.search import resolve_evidence_path
-from event_intelligence.catalog.types import RunAuditFinding, RunAuditResult
+from event_intelligence.catalog.types import (
+    CatalogAuditReport,
+    RunAuditFinding,
+    RunAuditResult,
+)
 
 _EVIDENCE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("snapshot_path", "snapshot"),
@@ -172,4 +182,24 @@ def audit_run(run_dir: str | Path) -> RunAuditResult:
         missing_evidence_paths=missing,
         empty_evidence_paths=empty,
         findings=tuple(findings),
+    )
+
+
+def audit_catalog(
+    roots: Sequence[str | Path] | str | Path,
+    *,
+    run_id_filter: str | None = None,
+    recursive: bool = True,
+) -> CatalogAuditReport:
+    """Audit all discovered pipeline runs under one or more root directories."""
+    normalized = _normalize_roots(roots)
+    run_dirs = discover_run_dirs(normalized, recursive=recursive)
+    results: list[RunAuditResult] = []
+    for run_dir in run_dirs:
+        if run_id_filter and run_id_filter.lower() not in run_dir.name.lower():
+            continue
+        results.append(audit_run(run_dir))
+    return CatalogAuditReport(
+        roots=tuple(p.as_posix() for p in normalized),
+        run_results=tuple(results),
     )
