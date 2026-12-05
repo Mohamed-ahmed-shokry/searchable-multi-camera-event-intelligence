@@ -15,11 +15,15 @@ def generate_catalog_index_markdown(index: CatalogIndex) -> str:
         "# Multi-Run Intelligence Catalog",
         "",
         f"- **Roots:** {', '.join(f'`{r}`' for r in index.roots) or '(none)'}",
-        f"- **Runs:** {index.total_runs} total "
-        f"({index.healthy_runs} healthy, {index.unhealthy_runs} unhealthy)",
-        f"- **Totals:** {index.total_events} events · {index.total_tracks} tracks · "
-        f"{index.total_insights} insights · {index.total_transitions} transitions · "
-        f"{index.total_journeys} journeys · {index.total_clips} clips",
+        (
+            f"- **Runs:** {index.total_runs} total "
+            f"({index.healthy_runs} healthy, {index.unhealthy_runs} unhealthy)"
+        ),
+        (
+            f"- **Totals:** {index.total_events} events · {index.total_tracks} tracks · "
+            f"{index.total_insights} insights · {index.total_transitions} transitions · "
+            f"{index.total_journeys} journeys · {index.total_clips} clips"
+        ),
         "",
     ]
 
