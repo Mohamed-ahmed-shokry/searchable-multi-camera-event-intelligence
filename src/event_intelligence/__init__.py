@@ -15,6 +15,8 @@ runnable package:
 - storage: SQLite intelligence.db ingestion, polygon search, and incident case bundling
 - compare: multi-run comparison, spatial density diffing, and cross-run baseline analytics
 - multicam: multi-camera spatial-temporal correlation, journey stitching, and co-activity surges
+- batch: manifest-driven multi-run batch orchestration with regression gates and trends
+- catalog: multi-run catalog indexing, federated search, and evidence integrity audit
 - pipeline: single-command end-to-end CV pipeline runner
 - search: structured SQLite query and forensics CLI
 """
