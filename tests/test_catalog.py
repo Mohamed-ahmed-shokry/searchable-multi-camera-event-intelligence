@@ -617,3 +617,73 @@ class TestCatalogCli(unittest.TestCase):
                 )
             self.assertEqual(rc_ok, 0)
             self.assertIn("PASS", buf_ok.getvalue())
+
+    def test_multicam_layout_skips_camera_subdirs_and_resolves_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mc_dir = _create_sample_run(
+                root / "mc_run",
+                cameras=["cam_entrance", "cam_aisle"],
+                events=[
+                    (
+                        "evt_0001",
+                        "cam_entrance",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        1.0,
+                        4.0,
+                        3.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                write_metadata=False,
+                create_evidence_files=False,
+            )
+            (mc_dir / "run_config.yaml").write_text(
+                "model: yolo11m\n", encoding="utf-8"
+            )
+            # Per-camera child run directory with its own intelligence.db & evidence
+            cam_dir = _create_sample_run(
+                mc_dir / "cameras" / "cam_entrance",
+                cameras=["cam_entrance"],
+                events=[
+                    (
+                        "evt_0001",
+                        "cam_entrance",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        1.0,
+                        4.0,
+                        3.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                write_metadata=True,
+                create_evidence_files=True,
+            )
+            self.assertTrue((cam_dir / "intelligence.db").is_file())
+
+            # Discovery should find only mc_run, not cameras/cam_entrance
+            discovered = discover_run_dirs(root)
+            self.assertEqual(discovered, [mc_dir.resolve()])
+
+            # Audit should pass with both snapshot & crop resolved under cameras/cam_entrance/
+            audit = audit_catalog(root)
+            self.assertEqual(audit.total_runs, 1)
+            self.assertTrue(audit.all_passed)
+            self.assertEqual(audit.passed_runs, 1)
+            self.assertEqual(audit.total_checked_evidence, 2)
+            self.assertEqual(audit.total_missing_evidence, 0)
+
+            # Federated search resolves snapshot path under cameras/cam_entrance/
+            ev = search_catalog_events(root, camera_id="cam_entrance")
+            self.assertEqual(ev.total_hits, 1)
+            self.assertTrue(Path(ev.events[0].resolved_snapshot_path).is_file())
