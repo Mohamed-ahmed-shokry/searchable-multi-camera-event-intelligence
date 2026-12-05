@@ -10,12 +10,15 @@ from contextlib import closing
 from pathlib import Path
 
 from event_intelligence.catalog import (
+    audit_catalog,
     build_catalog_index,
     discover_run_dirs,
     inspect_run_entry,
     search_catalog_events,
     search_catalog_insights,
     search_catalog_journeys,
+    write_catalog_audit_artifacts,
+    write_catalog_index_artifacts,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -340,3 +343,84 @@ class TestCatalogFederatedSearch(unittest.TestCase):
             jr_lim = search_catalog_journeys(root, limit=1)
             self.assertEqual(jr_lim.total_hits, 1)
             self.assertEqual(jr_lim.journeys[0].journey_id, "jr_0002")
+
+
+class TestCatalogAuditAndReports(unittest.TestCase):
+    """Tests for cross-run evidence integrity auditing and artifact exports."""
+
+    def test_audit_pass_warn_fail_and_artifact_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Clean run -> pass
+            _create_sample_run(
+                root / "run_pass",
+                events=[
+                    (
+                        "evt_0001",
+                        "cam_a",
+                        "dwell_time_event",
+                        1,
+                        "z1",
+                        1.0,
+                        4.0,
+                        3.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                write_metadata=True,
+                create_evidence_files=True,
+            )
+            # 2. Missing run_config.yaml & analytics_summary.json -> warn
+            _create_sample_run(
+                root / "run_warn",
+                events=[],
+                write_metadata=False,
+            )
+            # 3. Missing snapshot + empty crop + negative duration -> fail
+            fail_dir = _create_sample_run(
+                root / "run_fail",
+                events=[
+                    (
+                        "evt_0099",
+                        "cam_a",
+                        "dwell_time_event",
+                        1,
+                        "z1",
+                        5.0,
+                        2.0,
+                        -3.0,
+                        "snapshots/missing.jpg",
+                        "crops/empty.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                write_metadata=True,
+                create_evidence_files=False,
+            )
+            empty_crop = fail_dir / "crops" / "empty.jpg"
+            empty_crop.parent.mkdir(parents=True, exist_ok=True)
+            empty_crop.write_bytes(b"")
+
+            audit = audit_catalog(root)
+            self.assertEqual(audit.total_runs, 3)
+            self.assertEqual(audit.passed_runs, 1)
+            self.assertEqual(audit.warned_runs, 1)
+            self.assertEqual(audit.failed_runs, 1)
+            self.assertFalse(audit.all_passed)
+            self.assertEqual(audit.total_checked_evidence, 4)
+            self.assertEqual(audit.total_missing_evidence, 1)
+            self.assertEqual(audit.total_empty_evidence, 1)
+
+            # Export index and audit artifacts
+            out_dir = root / "exports"
+            idx_paths = write_catalog_index_artifacts(
+                build_catalog_index(root), out_dir
+            )
+            aud_paths = write_catalog_audit_artifacts(audit, out_dir)
+            for p in (*idx_paths.values(), *aud_paths.values()):
+                self.assertTrue(p.is_file(), f"Expected exported artifact: {p}")
+                self.assertGreater(p.stat().st_size, 0)
