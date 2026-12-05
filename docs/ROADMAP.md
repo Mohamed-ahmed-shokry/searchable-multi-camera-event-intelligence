@@ -3114,6 +3114,110 @@ uv run --locked pytest -v
 | `uv run --locked event-intelligence batch --manifest configs/batch_manifest.yaml --output-root outputs/batches/phase11q_verify_dry --dry-run` | ✅ exit 0 | `3/3` jobs dry-run validated (`0.00s`) |
 | `uv run --locked event-intelligence batch --manifest configs/batch_manifest.yaml --output-root outputs/batches/phase11q_verify --fail-on-regression` | ✅ exit 0 (`PASS`) | `3/3` jobs succeeded (`1.40s`), regression gate `PASS`, wrote `batch_report.json`, `batch_report.md`, `batch_outcomes.csv`, and `trends/trends_report.md` |
 
+---
+
+## Completed Phase: 11r — Multi-Run Intelligence Catalog, Federated Search & Evidence Integrity Audit (2026-12-05)
+
+### Objective
+
+`event-intelligence batch` and repeated pipeline runs now produce many independent run directories (`outputs/runs/<run_id>/` and `outputs/batches/<batch>/<run_id>/`), each with its own `intelligence.db` and visual evidence files. However, `event-intelligence search` can only query one database at a time, and there is no cross-run catalog or automated evidence integrity verification across accumulated runs.
+
+**Demonstrable end-to-end outcome:** A new `event_intelligence.catalog` package and `event-intelligence catalog` CLI subcommand that:
+1. Discovers and indexes all pipeline runs across one or more root directories (including nested batch outputs while skipping per-camera child subdirectories of multi-camera runs) with schema health and record counts.
+2. Executes federated cross-run searches over events, behavioral insights, and cross-camera journeys with run attribution and resolved evidence paths (including `cameras/<camera_id>/` subdirs).
+3. Audits every discovered run for SQLite schema integrity, missing/empty visual evidence files (`snapshots/`, `crops/`, `clips/`, `storyboards/`), config/analytics completeness, and timestamp/duration anomalies, with optional `--fail-on-issues` gating (exit `2`).
+4. Exports structured JSON, CSV, and Markdown catalog and audit reports (`catalog_index.json`, `catalog_runs.csv`, `catalog_report.md`, `catalog_audit.json`, `catalog_audit_findings.csv`, `catalog_audit_report.md`).
+
+### Scope
+
+- `src/event_intelligence/catalog/types.py`: frozen dataclasses for run index entries, federated hits (events, insights, journeys), federated search reports, and audit findings/reports.
+- `src/event_intelligence/catalog/discovery.py`: recursive run discovery (multi-camera subdir-aware), safe read-only SQLite inspection, and catalog index construction.
+- `src/event_intelligence/catalog/search.py`: federated cross-run event, insight, and journey search with single- and multi-camera evidence path resolution.
+- `src/event_intelligence/catalog/audit.py`: per-run and multi-run evidence and schema integrity auditor.
+- `src/event_intelligence/catalog/report.py`: Markdown report generators and JSON/CSV/Markdown artifact writers.
+- `src/event_intelligence/catalog/__main__.py` and `__init__.py`: CLI entrypoint and public exports.
+- Unified CLI registration (`catalog` subcommand in `src/event_intelligence/__main__.py`).
+- Unit and CLI integration tests (`tests/test_catalog.py` and `tests/test_unified_cli.py`).
+- Real E2E execution against `outputs/runs/` and `outputs/batches/`, plus `README.md` and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| 1 | `build_catalog_index()` discovers nested and flat pipeline runs across multiple roots, inspects counts/cameras/artifacts safely, and isolates corrupt/partial databases without crashing | ✅ | `efa0ab4`, `cb1484c`, `46b05dd`, `8c26c91`, `668b0db` |
+| 2 | `search_catalog_events()`, `search_catalog_insights()`, and `search_catalog_journeys()` execute federated filtered queries across all healthy runs with deterministic ordering and resolved evidence paths | ✅ | `e52d2cf`, `6d1fb1d`, `705be83`, `d4250c6`, `a433113` |
+| 3 | `audit_catalog()` validates SQLite schema, evidence file existence and non-zero size, config/analytics completeness, and negative-duration anomalies with `pass`/`warn`/`fail` classification | ✅ | `d1e0f64`, `0538004`, `d4250c6`, `67076c5`, `9460fe4` |
+| 4 | `write_catalog_index_artifacts()` and `write_catalog_audit_artifacts()` export JSON, CSV, and Markdown artifacts with POSIX links | ✅ | `ed6ea12`, `94fba6f`, `285b843`, `9460fe4` |
+| 5 | `event-intelligence catalog` (and `python -m event_intelligence.catalog`) supports index, `--search-events`, `--search-insights`, `--search-journeys`, `--audit`, `--fail-on-issues` (exit `2`), `--output-dir`, and `--json` | ✅ | `049ab77`, `7c22ced`, `97a65eb`, `6a75be2` |
+| 6 | Real E2E execution against `outputs/runs` and `outputs/batches` produces valid index, federated search hits, and audit reports | ✅ | Verified on `outputs/runs` + `outputs/batches` (`13/13` healthy runs, `256` events, `67` tracks, `31` insights, `1` journey, `13/13` PASS audit across `526/526` evidence files, `0` missing/empty, exit `0` under `--fail-on-issues`, artifacts exported to `outputs/catalog/phase11r_verify/`) |
+| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ✅ | `297 passed, 64 subtests passed`, `ruff check` & `format` clean (`140` files), remote matrix CI green on `HEAD` |
+
+### Validation & CI Plan
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked event-intelligence --version
+uv run --locked python -m event_intelligence --help
+uv run --locked pytest -v
+```
+
+### Exclusions (deferred)
+
+- **Centralized multi-run SQLite/Postgres mirror database:** Federated read-only SQLite querying keeps each run self-contained and avoids synchronization drift.
+- **Phase 12 Productization (FastAPI, React dashboard, auth, RTSP, cloud):** Deferred per `AGENTS.md`.
+
+### Micro-Task Breakdown
+
+- [x] 1. Define Phase 11r scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md` (`59612d8`)
+- [x] 2. Add `CatalogRunEntry` and `CatalogIndex` dataclasses in `catalog/types.py` (`487146e`)
+- [x] 3. Add federated search hit dataclasses (`FederatedEventHit`, `FederatedInsightHit`, `FederatedJourneyHit`, `FederatedSearchReport`) in `catalog/types.py` (`ad7f0ca`, `addaabe`)
+- [x] 4. Add audit dataclasses (`RunAuditFinding`, `RunAuditResult`, `CatalogAuditReport`) in `catalog/types.py` (`2fd39f3`)
+- [x] 5. Implement `discover_run_dirs` in `catalog/discovery.py` (`efa0ab4`, `46b05dd`)
+- [x] 6. Implement `inspect_run_entry` and `build_catalog_index` in `catalog/discovery.py` (`cb1484c`, `67076c5`)
+- [x] 7. Implement evidence path resolution helper and `search_catalog_events` in `catalog/search.py` (`e52d2cf`, `d4250c6`)
+- [x] 8. Implement `search_catalog_insights` in `catalog/search.py` (`6d1fb1d`)
+- [x] 9. Implement `search_catalog_journeys` in `catalog/search.py` (`705be83`)
+- [x] 10. Implement `audit_run` in `catalog/audit.py` (`d1e0f64`, `d4250c6`, `67076c5`)
+- [x] 11. Implement `audit_catalog` in `catalog/audit.py` (`0538004`)
+- [x] 12. Implement `generate_catalog_index_markdown` and `write_catalog_index_artifacts` in `catalog/report.py` (`ed6ea12`, `14fc8d4`)
+- [x] 13. Implement `generate_federated_search_markdown` in `catalog/report.py` (`94fba6f`)
+- [x] 14. Implement `generate_catalog_audit_markdown` and `write_catalog_audit_artifacts` in `catalog/report.py` (`285b843`)
+- [x] 15. Add `catalog/__init__.py` public exports (`7d7b823`)
+- [x] 16. Implement `build_parser` and `main` in `catalog/__main__.py` (`049ab77`)
+- [x] 17. Register `catalog` subcommand in `src/event_intelligence/__main__.py` and update package docstring in `src/event_intelligence/__init__.py` (`7c22ced`, `2649400`)
+- [x] 18. Add unit tests for discovery, indexing, and corrupt DB isolation in `tests/test_catalog.py` (`8c26c91`)
+- [x] 19. Add unit tests for federated event, insight, and journey search in `tests/test_catalog.py` (`a433113`)
+- [x] 20. Add unit tests for evidence integrity audit (`pass`/`warn`/`fail`) and artifact writers in `tests/test_catalog.py` (`9460fe4`)
+- [x] 21. Add CLI integration tests for `event-intelligence catalog` modes, exit codes, and multi-camera layout in `tests/test_catalog.py` and `tests/test_unified_cli.py` (`97a65eb`, `6a75be2`, `668b0db`)
+- [x] 22. Run real E2E verification against `outputs/runs` and `outputs/batches`
+- [x] 23. Update `README.md` with `event-intelligence catalog` usage and Phase 11r status (`b173578`)
+- [x] 24. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+
+### Decision Log (Phase 11r)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Multi-camera child directory handling | (a) Index every `intelligence.db` recursively including `cameras/<cam_id>/intelligence.db`; (b) Skip `cameras/<cam_id>/` when ancestor `<run_dir>/intelligence.db` exists | **(b) Skip per-camera child subdirs** — discovered during real E2E execution on `outputs/runs`; avoids double-counting events/tracks in multi-camera runs while preserving standalone single-camera run discovery. |
+| Multi-camera evidence path resolution | (a) Only resolve relative to `<run_dir>`; (b) Fall back to `<run_dir>/cameras/<camera_id>/<raw_path>` when `<camera_id>` is set | **(b) Fall back to `cameras/<camera_id>/`** — matches `run_multi_camera_pipeline` storage layout where unified DB references relative `snapshots/`/`crops/` stored under each camera subdirectory. |
+| Federated querying architecture | (a) Maintain a centralized mirror SQLite database; (b) Query per-run `intelligence.db` files on demand in read-only fashion | **(b) Federated on-demand SQLite queries** — zero sync drift, zero new dependencies, and corrupt/partial databases are isolated per run. |
+| Audit failure exit code | (a) Always exit `0`; (b) Exit `2` when `--fail-on-issues` is set and any run has audit errors | **(b) Exit `2` under `--fail-on-issues`** — matches `event_intelligence.compare --fail-on-regression`, `event_intelligence.batch --fail-on-regression`, and `event_intelligence.multicam --validate-topology` CI gate conventions. |
+
+### CI & Validation Log (Phase 11r)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`140` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `140 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `catalog` subcommand |
+| `uv run --locked pytest -v` | ✅ `297 passed, 64 subtests passed` | full test suite (`7` new tests in `tests/test_catalog.py` + `catalog`/`batch` checks in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence catalog --roots outputs/runs outputs/batches --output-dir outputs/catalog/phase11r_verify` | ✅ exit 0 | `13/13` healthy runs (`256` events, `67` tracks, `31` insights, `1` transition, `1` journey, `7` clips); exported `catalog_index.json`, `catalog_runs.csv`, `catalog_report.md` |
+| `uv run --locked event-intelligence catalog --roots outputs/runs outputs/batches --search-events --event-type dwell_time_event --limit 5` & `--search-journeys --limit 5` | ✅ exit 0 | returned federated dwell-time hits (`mot17_11_frcnn`) and cross-camera journey hit (`phase11l_verify` `jr_0001`: `cam_entrance -> cam_aisle`) |
+| `uv run --locked event-intelligence catalog --roots outputs/runs outputs/batches --audit --fail-on-issues --output-dir outputs/catalog/phase11r_verify` | ✅ exit 0 (`PASS`) | `13/13` runs PASS, `526/526` visual evidence files verified (`0` missing, `0` empty); exported `catalog_audit.json`, `catalog_audit_findings.csv`, `catalog_audit_report.md` |
+
+
 
 
 
