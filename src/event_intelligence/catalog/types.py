@@ -121,8 +121,6 @@ class FederatedEventHit:
     camera_id: str
     track_id: int
     zone_id: str
-    line_id: str
-    direction: str
     start_time: float
     end_time: float
     duration_seconds: float
@@ -142,8 +140,6 @@ class FederatedEventHit:
             "camera_id": self.camera_id,
             "track_id": self.track_id,
             "zone_id": self.zone_id,
-            "line_id": self.line_id,
-            "direction": self.direction,
             "start_time": self.start_time,
             "end_time": self.end_time,
             "duration_seconds": self.duration_seconds,
@@ -166,11 +162,12 @@ class FederatedInsightHit:
     insight_type: str
     severity: str
     camera_id: str
+    track_id: int | None
     zone_id: str
     start_time: float
     end_time: float
-    summary: str
-    involved_track_ids: tuple[int, ...] = ()
+    duration: float
+    description: str
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -180,11 +177,12 @@ class FederatedInsightHit:
             "insight_type": self.insight_type,
             "severity": self.severity,
             "camera_id": self.camera_id,
+            "track_id": self.track_id,
             "zone_id": self.zone_id,
             "start_time": self.start_time,
             "end_time": self.end_time,
-            "summary": self.summary,
-            "involved_track_ids": list(self.involved_track_ids),
+            "duration": self.duration,
+            "description": self.description,
         }
 
 
