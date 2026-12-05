@@ -245,3 +245,123 @@ class FederatedSearchReport:
             "insights": [i.to_dict() for i in self.insights],
             "journeys": [j.to_dict() for j in self.journeys],
         }
+
+
+@dataclass(frozen=True)
+class RunAuditFinding:
+    """Single schema, evidence, or artifact integrity finding for a pipeline run."""
+
+    run_id: str
+    severity: str  # "error" | "warning"
+    category: str
+    message: str
+    artifact_path: str = ""
+
+    def __post_init__(self) -> None:
+        if self.severity not in ("error", "warning"):
+            raise ValueError(
+                f"RunAuditFinding.severity must be 'error' or 'warning', got {self.severity!r}"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "severity": self.severity,
+            "category": self.category,
+            "message": self.message,
+            "artifact_path": self.artifact_path,
+        }
+
+
+@dataclass(frozen=True)
+class RunAuditResult:
+    """Integrity audit outcome for a single discovered pipeline run."""
+
+    run_id: str
+    run_dir: str
+    status: str  # "pass" | "warn" | "fail"
+    checked_evidence_paths: int = 0
+    missing_evidence_paths: int = 0
+    empty_evidence_paths: int = 0
+    findings: tuple[RunAuditFinding, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.status not in ("pass", "warn", "fail"):
+            raise ValueError(
+                f"RunAuditResult.status must be 'pass', 'warn', or 'fail', got {self.status!r}"
+            )
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for f in self.findings if f.severity == "error")
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for f in self.findings if f.severity == "warning")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "run_dir": self.run_dir,
+            "status": self.status,
+            "checked_evidence_paths": self.checked_evidence_paths,
+            "missing_evidence_paths": self.missing_evidence_paths,
+            "empty_evidence_paths": self.empty_evidence_paths,
+            "error_count": self.error_count,
+            "warning_count": self.warning_count,
+            "findings": [f.to_dict() for f in self.findings],
+        }
+
+
+@dataclass(frozen=True)
+class CatalogAuditReport:
+    """Aggregated integrity audit report across all discovered pipeline runs."""
+
+    roots: tuple[str, ...] = ()
+    run_results: tuple[RunAuditResult, ...] = ()
+
+    @property
+    def total_runs(self) -> int:
+        return len(self.run_results)
+
+    @property
+    def passed_runs(self) -> int:
+        return sum(1 for r in self.run_results if r.status == "pass")
+
+    @property
+    def warned_runs(self) -> int:
+        return sum(1 for r in self.run_results if r.status == "warn")
+
+    @property
+    def failed_runs(self) -> int:
+        return sum(1 for r in self.run_results if r.status == "fail")
+
+    @property
+    def total_checked_evidence(self) -> int:
+        return sum(r.checked_evidence_paths for r in self.run_results)
+
+    @property
+    def total_missing_evidence(self) -> int:
+        return sum(r.missing_evidence_paths for r in self.run_results)
+
+    @property
+    def total_empty_evidence(self) -> int:
+        return sum(r.empty_evidence_paths for r in self.run_results)
+
+    @property
+    def all_passed(self) -> bool:
+        return self.failed_runs == 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "roots": list(self.roots),
+            "total_runs": self.total_runs,
+            "passed_runs": self.passed_runs,
+            "warned_runs": self.warned_runs,
+            "failed_runs": self.failed_runs,
+            "total_checked_evidence": self.total_checked_evidence,
+            "total_missing_evidence": self.total_missing_evidence,
+            "total_empty_evidence": self.total_empty_evidence,
+            "all_passed": self.all_passed,
+            "run_results": [r.to_dict() for r in self.run_results],
+        }
