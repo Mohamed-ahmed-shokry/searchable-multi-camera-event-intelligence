@@ -100,7 +100,9 @@ def inspect_run_entry(run_dir: str | Path) -> CatalogRunEntry:
     run_id = resolved.name
 
     has_config = (resolved / "run_config.yaml").is_file()
-    has_analytics = (resolved / "analytics_summary.json").is_file()
+    has_analytics = (resolved / "analytics_summary.json").is_file() or any(
+        (resolved / "cameras").glob("*/analytics_summary.json")
+    )
     has_report = (resolved / "intelligence_report.md").is_file()
 
     if not db_path.is_file():

@@ -48,7 +48,10 @@ def audit_run(run_dir: str | Path) -> RunAuditResult:
                 artifact_path=(resolved / "run_config.yaml").as_posix(),
             )
         )
-    if not (resolved / "analytics_summary.json").is_file():
+    has_analytics = (resolved / "analytics_summary.json").is_file() or any(
+        (resolved / "cameras").glob("*/analytics_summary.json")
+    )
+    if not has_analytics:
         findings.append(
             RunAuditFinding(
                 run_id=run_id,
