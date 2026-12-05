@@ -32,6 +32,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.batch.__main__",
         "Execute declarative YAML batch sweeps with regression gating and trends.",
     ),
+    "catalog": (
+        "event_intelligence.catalog.__main__",
+        "Index multi-run catalogs, run federated search, and audit evidence integrity.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
