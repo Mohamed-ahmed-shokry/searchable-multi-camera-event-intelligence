@@ -60,6 +60,14 @@ def discover_run_dirs(
             if not db_file.is_file():
                 continue
             run_dir = db_file.parent.resolve()
+            # Skip per-camera child directories inside a multi-camera run
+            # (e.g. <run_dir>/cameras/<camera_id>/intelligence.db) when the
+            # parent run already has a unified intelligence.db.
+            if (
+                run_dir.parent.name == "cameras"
+                and (run_dir.parent.parent / "intelligence.db").is_file()
+            ):
+                continue
             if run_dir not in seen:
                 seen.add(run_dir)
                 found.append(run_dir)
