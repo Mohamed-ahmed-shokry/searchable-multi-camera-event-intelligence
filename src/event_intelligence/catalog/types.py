@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -107,4 +107,141 @@ class CatalogIndex:
             "total_journeys": self.total_journeys,
             "total_clips": self.total_clips,
             "runs": [r.to_dict() for r in self.runs],
+        }
+
+
+@dataclass(frozen=True)
+class FederatedEventHit:
+    """Single event record matched across a federated multi-run search."""
+
+    run_id: str
+    run_dir: str
+    event_id: str
+    event_type: str
+    camera_id: str
+    track_id: int
+    zone_id: str
+    line_id: str
+    direction: str
+    start_time: float
+    end_time: float
+    duration_seconds: float
+    snapshot_path: str = ""
+    crop_path: str = ""
+    video_clip_path: str = ""
+    storyboard_path: str = ""
+    resolved_snapshot_path: str = ""
+    resolved_clip_path: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "run_dir": self.run_dir,
+            "event_id": self.event_id,
+            "event_type": self.event_type,
+            "camera_id": self.camera_id,
+            "track_id": self.track_id,
+            "zone_id": self.zone_id,
+            "line_id": self.line_id,
+            "direction": self.direction,
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "duration_seconds": self.duration_seconds,
+            "snapshot_path": self.snapshot_path,
+            "crop_path": self.crop_path,
+            "video_clip_path": self.video_clip_path,
+            "storyboard_path": self.storyboard_path,
+            "resolved_snapshot_path": self.resolved_snapshot_path,
+            "resolved_clip_path": self.resolved_clip_path,
+        }
+
+
+@dataclass(frozen=True)
+class FederatedInsightHit:
+    """Single behavioral insight matched across a federated multi-run search."""
+
+    run_id: str
+    run_dir: str
+    insight_id: str
+    insight_type: str
+    severity: str
+    camera_id: str
+    zone_id: str
+    start_time: float
+    end_time: float
+    summary: str
+    involved_track_ids: tuple[int, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "run_dir": self.run_dir,
+            "insight_id": self.insight_id,
+            "insight_type": self.insight_type,
+            "severity": self.severity,
+            "camera_id": self.camera_id,
+            "zone_id": self.zone_id,
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "summary": self.summary,
+            "involved_track_ids": list(self.involved_track_ids),
+        }
+
+
+@dataclass(frozen=True)
+class FederatedJourneyHit:
+    """Single cross-camera journey matched across a federated multi-run search."""
+
+    run_id: str
+    run_dir: str
+    journey_id: str
+    hop_count: int
+    cameras: tuple[str, ...]
+    start_time: float
+    end_time: float
+    total_duration_seconds: float
+    mean_confidence: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "run_dir": self.run_dir,
+            "journey_id": self.journey_id,
+            "hop_count": self.hop_count,
+            "cameras": list(self.cameras),
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "total_duration_seconds": self.total_duration_seconds,
+            "mean_confidence": self.mean_confidence,
+        }
+
+
+@dataclass(frozen=True)
+class FederatedSearchReport:
+    """Aggregated results of a federated search across multiple pipeline runs."""
+
+    roots: tuple[str, ...]
+    query_kind: str
+    scanned_runs: int
+    matched_runs: int
+    filters: dict[str, Any] = field(default_factory=dict)
+    events: tuple[FederatedEventHit, ...] = ()
+    insights: tuple[FederatedInsightHit, ...] = ()
+    journeys: tuple[FederatedJourneyHit, ...] = ()
+
+    @property
+    def total_hits(self) -> int:
+        return len(self.events) + len(self.insights) + len(self.journeys)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "roots": list(self.roots),
+            "query_kind": self.query_kind,
+            "scanned_runs": self.scanned_runs,
+            "matched_runs": self.matched_runs,
+            "filters": dict(self.filters),
+            "total_hits": self.total_hits,
+            "events": [e.to_dict() for e in self.events],
+            "insights": [i.to_dict() for i in self.insights],
+            "journeys": [j.to_dict() for j in self.journeys],
         }
