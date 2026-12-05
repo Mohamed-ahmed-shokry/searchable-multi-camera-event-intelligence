@@ -13,6 +13,9 @@ from event_intelligence.catalog import (
     build_catalog_index,
     discover_run_dirs,
     inspect_run_entry,
+    search_catalog_events,
+    search_catalog_insights,
+    search_catalog_journeys,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -179,3 +182,161 @@ class TestCatalogDiscoveryAndIndex(unittest.TestCase):
             entry = inspect_run_entry(Path(tmp) / "empty_run")
             self.assertFalse(entry.schema_ok)
             self.assertEqual(entry.error, "Missing intelligence.db")
+
+
+class TestCatalogFederatedSearch(unittest.TestCase):
+    """Tests for federated cross-run event, insight, and journey queries."""
+
+    def test_federated_events_insights_and_journeys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_sample_run(
+                root / "run_01",
+                cameras=["entrance"],
+                events=[
+                    (
+                        "evt_0001",
+                        "entrance",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        2.0,
+                        8.0,
+                        6.0,
+                        "snapshots/evt_0001_1.jpg",
+                        "crops/evt_0001_1.jpg",
+                        "clips/evt_0001_1.mp4",
+                        "",
+                    ),
+                    (
+                        "evt_0002",
+                        "entrance",
+                        "zone_entry",
+                        2,
+                        "aisle",
+                        1.0,
+                        1.0,
+                        0.0,
+                        "snapshots/evt_0002_2.jpg",
+                        "crops/evt_0002_2.jpg",
+                        "",
+                        "",
+                    ),
+                ],
+                insights=[
+                    (
+                        "ins_0001",
+                        "entrance",
+                        "crowding",
+                        "high",
+                        None,
+                        "lobby",
+                        3.0,
+                        9.0,
+                        6.0,
+                        "Lobby crowding",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    )
+                ],
+                journeys=[
+                    (
+                        "jr_0001",
+                        "site_a",
+                        2,
+                        json.dumps(["entrance", "concourse"]),
+                        2.0,
+                        10.0,
+                        8.0,
+                        0.85,
+                        "[]",
+                    )
+                ],
+            )
+            _create_sample_run(
+                root / "run_02",
+                cameras=["concourse"],
+                events=[
+                    (
+                        "evt_0001",
+                        "concourse",
+                        "dwell_time_event",
+                        3,
+                        "lobby",
+                        0.5,
+                        4.5,
+                        4.0,
+                        "snapshots/evt_0001_3.jpg",
+                        "crops/evt_0001_3.jpg",
+                        "",
+                        "",
+                    )
+                ],
+                insights=[
+                    (
+                        "ins_0002",
+                        "concourse",
+                        "loitering",
+                        "low",
+                        3,
+                        "lobby",
+                        0.5,
+                        4.5,
+                        4.0,
+                        "Short dwell",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    )
+                ],
+                journeys=[
+                    (
+                        "jr_0002",
+                        "site_a",
+                        3,
+                        json.dumps(["entrance", "concourse", "exit"]),
+                        1.0,
+                        15.0,
+                        14.0,
+                        0.95,
+                        "[]",
+                    )
+                ],
+            )
+
+            # Federated event query across both runs ordered by start_time
+            ev_rep = search_catalog_events(
+                root, event_type="dwell_time_event", zone_id="lobby"
+            )
+            self.assertEqual(ev_rep.scanned_runs, 2)
+            self.assertEqual(ev_rep.matched_runs, 2)
+            self.assertEqual(ev_rep.total_hits, 2)
+            self.assertEqual(
+                [(h.run_id, h.event_id) for h in ev_rep.events],
+                [("run_02", "evt_0001"), ("run_01", "evt_0001")],
+            )
+            self.assertTrue(Path(ev_rep.events[1].resolved_clip_path).is_file())
+
+            # Clip filter + min_duration
+            clip_rep = search_catalog_events(root, has_clip=True, min_duration=5.0)
+            self.assertEqual(clip_rep.total_hits, 1)
+            self.assertEqual(clip_rep.events[0].run_id, "run_01")
+
+            # Insights filtered by severity
+            ins_rep = search_catalog_insights(root, severity="HIGH")
+            self.assertEqual(ins_rep.total_hits, 1)
+            self.assertEqual(ins_rep.insights[0].insight_type, "crowding")
+
+            # Journeys filtered by camera & min_hops + limit
+            jr_rep = search_catalog_journeys(root, camera_id="exit", min_hops=3)
+            self.assertEqual(jr_rep.total_hits, 1)
+            self.assertEqual(jr_rep.journeys[0].run_id, "run_02")
+
+            jr_lim = search_catalog_journeys(root, limit=1)
+            self.assertEqual(jr_lim.total_hits, 1)
+            self.assertEqual(jr_lim.journeys[0].journey_id, "jr_0002")
