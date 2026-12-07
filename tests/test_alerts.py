@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import sqlite3
 import tempfile
@@ -10,11 +11,14 @@ from contextlib import closing
 from pathlib import Path
 
 from event_intelligence.alerts import (
+    ALERT_CSV_COLUMNS,
     AlertPolicy,
     AlertRule,
     evaluate_alert_policy,
+    generate_alert_triage_markdown,
     load_alert_policy,
     validate_alert_policy,
+    write_alert_artifacts,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -343,3 +347,67 @@ class TestAlertJourneyAndZoneOccupancy(unittest.TestCase):
             self.assertEqual(report.alerts[0].zone_id, "entry_hall")
             self.assertEqual(report.alerts[1].rule_id, "jr_rule")
             self.assertEqual(report.alerts[1].source_ids, ("jr_0001",))
+
+
+class TestAlertReportingAndArtifacts(unittest.TestCase):
+    """Tests for Markdown triage rendering and JSON/CSV/MD artifact writers."""
+
+    def test_triage_markdown_and_artifact_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_alert_test_run(
+                root / "run_report",
+                cameras=["cam_a"],
+                events=[
+                    (
+                        "evt_99",
+                        "cam_a",
+                        "dwell_time_event",
+                        4,
+                        "counter",
+                        2.0,
+                        14.0,
+                        12.0,
+                        "snapshots/evt_99_4.jpg",
+                        "crops/evt_99_4.jpg",
+                        "clips/evt_99_4.mp4",
+                        "",
+                    )
+                ],
+            )
+            policy = AlertPolicy(
+                policy_id="rep_policy",
+                name="Report Test Policy",
+                rules=(
+                    AlertRule(
+                        rule_id="dwell_rule",
+                        name="Counter Dwell",
+                        kind="event",
+                        severity="high",
+                        event_type="dwell_time_event",
+                        min_duration=10.0,
+                    ),
+                ),
+            )
+            report = evaluate_alert_policy(policy, [root])
+            md = generate_alert_triage_markdown(report)
+            self.assertIn("# Alert Triage Report — Report Test Policy", md)
+            self.assertIn("### HIGH (1)", md)
+            self.assertIn("[snapshot](", md)
+            self.assertIn("[clip](", md)
+
+            out_dir = root / "alert_exports"
+            paths = write_alert_artifacts(report, out_dir)
+            self.assertTrue(paths["json"].is_file())
+            self.assertTrue(paths["csv"].is_file())
+            self.assertTrue(paths["markdown"].is_file())
+
+            payload = json.loads(paths["json"].read_text(encoding="utf-8"))
+            self.assertEqual(payload["total_alerts"], 1)
+            self.assertEqual(payload["highest_severity"], "high")
+
+            with paths["csv"].open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(tuple(rows[0].keys()), ALERT_CSV_COLUMNS)
+            self.assertEqual(rows[0]["rule_id"], "dwell_rule")
