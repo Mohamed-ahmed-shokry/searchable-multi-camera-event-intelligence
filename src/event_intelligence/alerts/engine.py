@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
-from event_intelligence.alerts.types import AlertRecord, AlertRule
+from event_intelligence.alerts.types import (
+    SEVERITY_RANK,
+    AlertRecord,
+    AlertRule,
+)
+from event_intelligence.catalog.search import (
+    search_catalog_events,
+    search_catalog_insights,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,3 +137,110 @@ def _coalesce_matches_with_cooldown(
         next_id += 1
 
     return emitted, suppressed
+
+
+def _effective_run_filter(
+    rule_filter: str | None, global_filter: str | None
+) -> str | None:
+    return rule_filter or global_filter
+
+
+def _evaluate_event_rule(
+    rule: AlertRule,
+    roots: Sequence[Path],
+    *,
+    run_id_filter: str | None = None,
+    recursive: bool = True,
+) -> list[_RawRuleMatch]:
+    """Evaluate a declarative ``event`` rule across discovered runs."""
+    report = search_catalog_events(
+        roots,
+        event_type=rule.event_type,
+        zone_id=rule.zone_id,
+        camera_id=rule.camera_id,
+        min_duration=rule.min_duration,
+        run_id_filter=_effective_run_filter(rule.run_id_filter, run_id_filter),
+        recursive=recursive,
+    )
+    matches: list[_RawRuleMatch] = []
+    for hit in report.events:
+        if (
+            rule.run_id_filter
+            and run_id_filter
+            and run_id_filter.lower() not in hit.run_id.lower()
+        ):
+            continue
+        summary = (
+            f"{hit.event_type} in zone '{hit.zone_id}' "
+            f"(track {hit.track_id}, {hit.duration_seconds:.2f}s)"
+        )
+        matches.append(
+            _RawRuleMatch(
+                run_id=hit.run_id,
+                run_dir=hit.run_dir,
+                camera_id=hit.camera_id,
+                zone_id=hit.zone_id,
+                track_id=hit.track_id,
+                start_time=hit.start_time,
+                end_time=hit.end_time,
+                source_id=hit.event_id,
+                summary=summary,
+                snapshot_path=hit.resolved_snapshot_path,
+                clip_path=hit.resolved_clip_path,
+            )
+        )
+    return matches
+
+
+def _evaluate_insight_rule(
+    rule: AlertRule,
+    roots: Sequence[Path],
+    *,
+    run_id_filter: str | None = None,
+    recursive: bool = True,
+) -> list[_RawRuleMatch]:
+    """Evaluate a declarative ``insight`` rule across discovered runs."""
+    report = search_catalog_insights(
+        roots,
+        insight_type=rule.insight_type,
+        zone_id=rule.zone_id,
+        camera_id=rule.camera_id,
+        run_id_filter=_effective_run_filter(rule.run_id_filter, run_id_filter),
+        recursive=recursive,
+    )
+    min_rank = (
+        SEVERITY_RANK[rule.min_insight_severity]
+        if rule.min_insight_severity is not None
+        else None
+    )
+    matches: list[_RawRuleMatch] = []
+    for hit in report.insights:
+        if (
+            rule.run_id_filter
+            and run_id_filter
+            and run_id_filter.lower() not in hit.run_id.lower()
+        ):
+            continue
+        if rule.min_duration is not None and hit.duration < rule.min_duration:
+            continue
+        hit_rank = SEVERITY_RANK.get(hit.severity.lower(), -1)
+        if min_rank is not None and hit_rank < min_rank:
+            continue
+        summary = (
+            hit.description.strip()
+            or f"{hit.insight_type} ({hit.severity}) in zone '{hit.zone_id or '-'}'"
+        )
+        matches.append(
+            _RawRuleMatch(
+                run_id=hit.run_id,
+                run_dir=hit.run_dir,
+                camera_id=hit.camera_id,
+                zone_id=hit.zone_id,
+                track_id=hit.track_id,
+                start_time=hit.start_time,
+                end_time=hit.end_time,
+                source_id=hit.insight_id,
+                summary=summary,
+            )
+        )
+    return matches
