@@ -10,10 +10,14 @@ from pathlib import Path
 
 from event_intelligence.alerts.types import (
     SEVERITY_RANK,
+    AlertEvaluationReport,
+    AlertPolicy,
     AlertRecord,
     AlertRule,
+    RuleEvaluationSummary,
+    normalize_severity,
 )
-from event_intelligence.catalog.discovery import discover_run_dirs
+from event_intelligence.catalog.discovery import _normalize_roots, discover_run_dirs
 from event_intelligence.catalog.search import (
     search_catalog_events,
     search_catalog_insights,
@@ -385,3 +389,135 @@ def _evaluate_zone_occupancy_rule(
                     )
                 )
     return matches
+
+
+def evaluate_alert_policy(
+    policy: AlertPolicy,
+    roots: Sequence[str | Path] | str | Path,
+    *,
+    run_id_filter: str | None = None,
+    min_severity: str | None = None,
+    recursive: bool = True,
+) -> AlertEvaluationReport:
+    """Evaluate all rules in ``policy`` against discovered pipeline runs.
+
+    Returns a deterministic ``AlertEvaluationReport`` ordered by descending
+    severity, ascending start time, run_id, and rule_id.
+    """
+    normalized_roots = _normalize_roots(roots)
+    discovered = discover_run_dirs(normalized_roots, recursive=recursive)
+    if run_id_filter:
+        scanned_runs = sum(
+            1 for d in discovered if run_id_filter.lower() in d.name.lower()
+        )
+    else:
+        scanned_runs = len(discovered)
+
+    min_rank = (
+        SEVERITY_RANK[normalize_severity(min_severity)]
+        if min_severity is not None
+        else None
+    )
+
+    all_alerts: list[AlertRecord] = []
+    summaries: list[RuleEvaluationSummary] = []
+    next_alert_num = 1
+
+    for rule in policy.rules:
+        if not rule.enabled:
+            summaries.append(
+                RuleEvaluationSummary(
+                    rule_id=rule.rule_id,
+                    rule_name=rule.name,
+                    rule_kind=rule.kind,
+                    severity=rule.severity,
+                    enabled=False,
+                    raw_matches=0,
+                    emitted_alerts=0,
+                    suppressed_matches=0,
+                )
+            )
+            continue
+
+        if min_rank is not None and SEVERITY_RANK[rule.severity] < min_rank:
+            summaries.append(
+                RuleEvaluationSummary(
+                    rule_id=rule.rule_id,
+                    rule_name=rule.name,
+                    rule_kind=rule.kind,
+                    severity=rule.severity,
+                    enabled=True,
+                    raw_matches=0,
+                    emitted_alerts=0,
+                    suppressed_matches=0,
+                )
+            )
+            continue
+
+        if rule.kind == "event":
+            raw_matches = _evaluate_event_rule(
+                rule,
+                normalized_roots,
+                run_id_filter=run_id_filter,
+                recursive=recursive,
+            )
+        elif rule.kind == "insight":
+            raw_matches = _evaluate_insight_rule(
+                rule,
+                normalized_roots,
+                run_id_filter=run_id_filter,
+                recursive=recursive,
+            )
+        elif rule.kind == "journey":
+            raw_matches = _evaluate_journey_rule(
+                rule,
+                normalized_roots,
+                run_id_filter=run_id_filter,
+                recursive=recursive,
+            )
+        elif rule.kind == "zone_occupancy":
+            raw_matches = _evaluate_zone_occupancy_rule(
+                rule,
+                normalized_roots,
+                run_id_filter=run_id_filter,
+                recursive=recursive,
+            )
+        else:
+            raw_matches = []
+
+        emitted, suppressed = _coalesce_matches_with_cooldown(
+            rule, raw_matches, alert_counter_start=next_alert_num
+        )
+        next_alert_num += len(emitted)
+        all_alerts.extend(emitted)
+        summaries.append(
+            RuleEvaluationSummary(
+                rule_id=rule.rule_id,
+                rule_name=rule.name,
+                rule_kind=rule.kind,
+                severity=rule.severity,
+                enabled=True,
+                raw_matches=len(raw_matches),
+                emitted_alerts=len(emitted),
+                suppressed_matches=suppressed,
+            )
+        )
+
+    all_alerts.sort(
+        key=lambda a: (
+            -SEVERITY_RANK[a.severity],
+            a.start_time,
+            a.run_id,
+            a.rule_id,
+            a.alert_id,
+        )
+    )
+
+    return AlertEvaluationReport(
+        policy_id=policy.policy_id,
+        policy_name=policy.name,
+        roots=tuple(p.as_posix() for p in normalized_roots),
+        scanned_runs=scanned_runs,
+        alerts=tuple(all_alerts),
+        rule_summaries=tuple(summaries),
+    )
