@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import json
+from pathlib import Path
+
 from event_intelligence.alerts.types import AlertEvaluationReport
 
 _SEVERITY_ORDER: tuple[str, ...] = ("critical", "high", "medium", "low", "info")
@@ -70,3 +74,73 @@ def generate_alert_triage_markdown(report: AlertEvaluationReport) -> str:
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
+
+
+ALERT_CSV_COLUMNS: tuple[str, ...] = (
+    "alert_id",
+    "severity",
+    "rule_id",
+    "rule_name",
+    "rule_kind",
+    "run_id",
+    "camera_id",
+    "zone_id",
+    "track_id",
+    "start_time",
+    "end_time",
+    "hit_count",
+    "summary",
+    "source_ids",
+    "evidence_snapshots",
+    "evidence_clips",
+)
+
+
+def write_alert_artifacts(
+    report: AlertEvaluationReport,
+    output_dir: str | Path,
+) -> dict[str, Path]:
+    """Write ``alerts.json``, ``alerts.csv``, and ``alert_triage_report.md``."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    json_path = out_dir / "alerts.json"
+    csv_path = out_dir / "alerts.csv"
+    md_path = out_dir / "alert_triage_report.md"
+
+    json_path.write_text(
+        json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(ALERT_CSV_COLUMNS))
+        writer.writeheader()
+        for alert in report.alerts:
+            writer.writerow(
+                {
+                    "alert_id": alert.alert_id,
+                    "severity": alert.severity,
+                    "rule_id": alert.rule_id,
+                    "rule_name": alert.rule_name,
+                    "rule_kind": alert.rule_kind,
+                    "run_id": alert.run_id,
+                    "camera_id": alert.camera_id,
+                    "zone_id": alert.zone_id,
+                    "track_id": "" if alert.track_id is None else str(alert.track_id),
+                    "start_time": f"{alert.start_time:.4f}",
+                    "end_time": f"{alert.end_time:.4f}",
+                    "hit_count": str(alert.hit_count),
+                    "summary": alert.summary,
+                    "source_ids": ";".join(alert.source_ids),
+                    "evidence_snapshots": ";".join(alert.evidence_snapshots),
+                    "evidence_clips": ";".join(alert.evidence_clips),
+                }
+            )
+
+    md_path.write_text(generate_alert_triage_markdown(report), encoding="utf-8")
+
+    return {
+        "json": json_path,
+        "csv": csv_path,
+        "markdown": md_path,
+    }
