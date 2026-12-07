@@ -1,0 +1,120 @@
+"""Unit and CLI integration tests for Phase 11s declarative alert policies."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from event_intelligence.alerts import (
+    AlertPolicy,
+    AlertRule,
+    load_alert_policy,
+    validate_alert_policy,
+)
+from event_intelligence.storage.search_events import SCHEMA_DDL
+
+
+def _create_alert_test_run(
+    run_dir: Path,
+    *,
+    cameras: list[str] | None = None,
+    events: list[tuple] | None = None,
+    insights: list[tuple] | None = None,
+    journeys: list[tuple] | None = None,
+    zone_counts: list[dict] | None = None,
+    multicam_analytics: dict[str, list[dict]] | None = None,
+) -> Path:
+    """Create a synthetic pipeline run directory with SQLite and analytics JSON."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if multicam_analytics is not None:
+        for cam_id, zones in multicam_analytics.items():
+            cam_dir = run_dir / "cameras" / cam_id
+            cam_dir.mkdir(parents=True, exist_ok=True)
+            (cam_dir / "analytics_summary.json").write_text(
+                json.dumps({"zone_counts": zones}), encoding="utf-8"
+            )
+    elif zone_counts is not None:
+        (run_dir / "analytics_summary.json").write_text(
+            json.dumps({"zone_counts": zone_counts}), encoding="utf-8"
+        )
+
+    db_path = run_dir / "intelligence.db"
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        conn.executescript(SCHEMA_DDL)
+        for cam in cameras or ["cam_a"]:
+            conn.execute(
+                "INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (cam, f"{cam}.mp4", 10.0, 640, 480, 100, "2026-12-07T00:00:00Z"),
+            )
+        for ev in events or []:
+            conn.execute(
+                "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ev,
+            )
+            for raw_path in ev[8:12]:
+                if raw_path:
+                    target = run_dir / raw_path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(b"fake-evidence")
+        for ins in insights or []:
+            conn.execute(
+                "INSERT INTO insights VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ins,
+            )
+        for jr in journeys or []:
+            conn.execute(
+                "INSERT INTO cross_camera_journeys VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                jr,
+            )
+        conn.commit()
+    return run_dir
+
+
+class TestAlertPolicyValidation(unittest.TestCase):
+    """Tests for YAML alert policy loading and structural validation."""
+
+    def test_load_default_repo_alert_policy(self) -> None:
+        policy = load_alert_policy(Path("configs/alert_policy.yaml"))
+        self.assertEqual(policy.policy_id, "default_surveillance_triage")
+        self.assertEqual(len(policy.rules), 4)
+        self.assertEqual(validate_alert_policy(policy), [])
+
+    def test_rejects_duplicate_rule_ids_and_incompatible_fields(self) -> None:
+        dup_policy = AlertPolicy(
+            policy_id="dup_test",
+            name="Duplicate Test",
+            rules=(
+                AlertRule("r1", "First", "event", "high", event_type="zone_entry"),
+                AlertRule("r1", "Second", "event", "low", event_type="zone_exit"),
+            ),
+        )
+        errors = validate_alert_policy(dup_policy)
+        self.assertTrue(any("Duplicate rule_id" in e for e in errors))
+
+        bad_occ = AlertPolicy(
+            policy_id="occ_test",
+            name="Bad Occupancy",
+            rules=(AlertRule("r_occ", "No Threshold", "zone_occupancy", "medium"),),
+        )
+        occ_errors = validate_alert_policy(bad_occ)
+        self.assertTrue(any("min_peak_occupancy" in e for e in occ_errors))
+
+        bad_cross = AlertPolicy(
+            policy_id="cross_test",
+            name="Bad Cross Fields",
+            rules=(AlertRule("r_bad", "Bad Event", "event", "high", min_hops=2),),
+        )
+        self.assertTrue(validate_alert_policy(bad_cross))
+
+    def test_invalid_yaml_file_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_yaml = Path(tmp) / "empty.yaml"
+            bad_yaml.write_text("", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_alert_policy(bad_yaml)
+            with self.assertRaises(FileNotFoundError):
+                load_alert_policy(Path(tmp) / "missing.yaml")
