@@ -36,6 +36,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.catalog.__main__",
         "Index multi-run catalogs, run federated search, and audit evidence integrity.",
     ),
+    "alerts": (
+        "event_intelligence.alerts.__main__",
+        "Evaluate declarative YAML alert policies and export incident triage reports.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
