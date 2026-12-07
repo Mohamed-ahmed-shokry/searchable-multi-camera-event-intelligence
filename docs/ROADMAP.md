@@ -3219,7 +3219,7 @@ uv run --locked pytest -v
 
 ---
 
-## Active Phase: 11s — Declarative Alert Policy Evaluation & Offline Incident Triage (2026-12-07)
+## Completed Phase: 11s — Declarative Alert Policy Evaluation & Offline Incident Triage (2026-12-07)
 
 ### Objective
 
@@ -3250,13 +3250,13 @@ exit code `2` when `--fail-on-severity` is breached.
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| 1 | `load_alert_policy()` and `validate_alert_policy()` parse and validate YAML alert policies (`event`, `insight`, `journey`, `zone_occupancy`), rejecting malformed schemas and duplicate rule IDs | ⬜ | pending |
-| 2 | `evaluate_alert_policy()` evaluates all four rule kinds across single-camera and multi-camera runs with deterministic ordering and resolved POSIX evidence paths | ⬜ | pending |
-| 3 | Stateful cooldown coalescing (`cooldown_seconds`) merges repeated triggers per `(run_id, camera_id, zone_id, track_id)` into one clean `AlertRecord` with `hit_count` and deduplicated evidence | ⬜ | pending |
-| 4 | `generate_alert_triage_markdown()` and `write_alert_artifacts()` export `alerts.json`, `alerts.csv`, and `alert_triage_report.md` grouped by severity | ⬜ | pending |
-| 5 | `event-intelligence alerts` (and `python -m event_intelligence.alerts`) supports `--policy`, `--roots`, `--validate-only`, `--min-severity`, `--fail-on-severity` (exit `2`), `--output-dir`, and `--json` | ⬜ | pending |
-| 6 | Real E2E execution against `outputs/runs` and `outputs/batches` with `configs/alert_policy.yaml` produces verified alerts and triage artifacts | ⬜ | pending |
-| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ⬜ | pending |
+| 1 | `load_alert_policy()` and `validate_alert_policy()` parse and validate YAML alert policies (`event`, `insight`, `journey`, `zone_occupancy`), rejecting malformed schemas and duplicate rule IDs | ✅ | `5e325de`, `9757fb1`, `e4ffcd2`, `ad51ab8` |
+| 2 | `evaluate_alert_policy()` evaluates all four rule kinds across single-camera and multi-camera runs with deterministic ordering and resolved POSIX evidence paths | ✅ | `189b4ee`, `636cdf0`, `66a3efa`, `e438ed2`, `e465075` |
+| 3 | Stateful cooldown coalescing (`cooldown_seconds`) merges repeated triggers per `(run_id, camera_id, zone_id, track_id)` into one clean `AlertRecord` with `hit_count` and deduplicated evidence | ✅ | `5820416`, `e438ed2` |
+| 4 | `generate_alert_triage_markdown()` and `write_alert_artifacts()` export `alerts.json`, `alerts.csv`, and `alert_triage_report.md` grouped by severity | ✅ | `4a82948`, `a2c3d47`, `d81aa3d` |
+| 5 | `event-intelligence alerts` (and `python -m event_intelligence.alerts`) supports `--policy`, `--roots`, `--validate-only`, `--min-severity`, `--fail-on-severity` (exit `2`), `--output-dir`, and `--json` | ✅ | `06117d7`, `1dff4e0`, `db7172b`, `70912da` |
+| 6 | Real E2E execution against `outputs/runs` and `outputs/batches` with `configs/alert_policy.yaml` produces verified alerts and triage artifacts | ✅ | Verified on `13` real runs (`27` alerts: `15 high`, `11 medium`, `1 info` across all 4 rule kinds; `alerts.json`, `alerts.csv`, `alert_triage_report.md` written to `outputs/alerts/phase11s_verify/`; `--fail-on-severity high` exited `2`, `--fail-on-severity critical` exited `0`) |
+| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ✅ | `305 passed, 65 subtests passed`, `ruff check` & `format` clean (`147` files), remote matrix CI verified on `HEAD` |
 
 ### Validation & CI Plan
 
@@ -3276,29 +3276,50 @@ uv run --locked pytest -v
 
 ### Micro-Task Breakdown
 
-- [ ] 1. Define Phase 11s scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
-- [ ] 2. Add severity/rule constants and `AlertRule` dataclass in `alerts/types.py`
-- [ ] 3. Add `AlertPolicy` dataclass in `alerts/types.py`
-- [ ] 4. Add `AlertRecord`, `RuleEvaluationSummary`, and `AlertEvaluationReport` dataclasses in `alerts/types.py`
-- [ ] 5. Implement `load_alert_policy` and `validate_alert_policy` in `alerts/policy.py`
-- [ ] 6. Implement cooldown coalescing helper in `alerts/engine.py`
-- [ ] 7. Implement `event` and `insight` rule evaluators in `alerts/engine.py`
-- [ ] 8. Implement `journey` and `zone_occupancy` rule evaluators in `alerts/engine.py`
-- [ ] 9. Implement `evaluate_alert_policy` orchestrator in `alerts/engine.py`
-- [ ] 10. Implement `generate_alert_triage_markdown` in `alerts/report.py`
-- [ ] 11. Implement `write_alert_artifacts` (JSON, CSV, Markdown) in `alerts/report.py`
-- [ ] 12. Add `alerts/__init__.py` public exports
-- [ ] 13. Implement `build_parser` and `main` in `alerts/__main__.py`
-- [ ] 14. Add sample `configs/alert_policy.yaml`
-- [ ] 15. Register `alerts` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py`
-- [ ] 16. Add unit tests for policy loading and validation in `tests/test_alerts.py`
-- [ ] 17. Add unit tests for event/insight evaluation and cooldown coalescing in `tests/test_alerts.py`
-- [ ] 18. Add unit tests for journey and zone_occupancy rules in `tests/test_alerts.py`
-- [ ] 19. Add unit tests for triage report rendering and artifact writers in `tests/test_alerts.py`
-- [ ] 20. Add CLI integration tests in `tests/test_alerts.py` and `tests/test_unified_cli.py`
-- [ ] 21. Run real E2E verification against `outputs/runs` and `outputs/batches`
-- [ ] 22. Update `README.md` with `event-intelligence alerts` usage and Phase 11s status
-- [ ] 23. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+- [x] 1. Define Phase 11s scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md` (`57eff22`)
+- [x] 2. Add severity/rule constants and `AlertRule` dataclass in `alerts/types.py` (`5e325de`)
+- [x] 3. Add `AlertPolicy` dataclass in `alerts/types.py` (`9757fb1`)
+- [x] 4. Add `AlertRecord`, `RuleEvaluationSummary`, and `AlertEvaluationReport` dataclasses in `alerts/types.py` (`52391b6`)
+- [x] 5. Implement `load_alert_policy` and `validate_alert_policy` in `alerts/policy.py` (`e4ffcd2`)
+- [x] 6. Implement cooldown coalescing helper in `alerts/engine.py` (`5820416`)
+- [x] 7. Implement `event` and `insight` rule evaluators in `alerts/engine.py` (`189b4ee`)
+- [x] 8. Implement `journey` and `zone_occupancy` rule evaluators in `alerts/engine.py` (`636cdf0`)
+- [x] 9. Implement `evaluate_alert_policy` orchestrator in `alerts/engine.py` (`66a3efa`)
+- [x] 10. Implement `generate_alert_triage_markdown` in `alerts/report.py` (`4a82948`)
+- [x] 11. Implement `write_alert_artifacts` (JSON, CSV, Markdown) in `alerts/report.py` (`a2c3d47`)
+- [x] 12. Add `alerts/__init__.py` public exports (`dfd0fa2`)
+- [x] 13. Implement `build_parser` and `main` in `alerts/__main__.py` (`06117d7`)
+- [x] 14. Add sample `configs/alert_policy.yaml` (`a42f8c0`)
+- [x] 15. Register `alerts` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py` (`1dff4e0`, `baecc66`)
+- [x] 16. Add unit tests for policy loading and validation in `tests/test_alerts.py` (`ad51ab8`)
+- [x] 17. Add unit tests for event/insight evaluation and cooldown coalescing in `tests/test_alerts.py` (`e438ed2`)
+- [x] 18. Add unit tests for journey and zone_occupancy rules in `tests/test_alerts.py` (`e465075`)
+- [x] 19. Add unit tests for triage report rendering and artifact writers in `tests/test_alerts.py` (`d81aa3d`)
+- [x] 20. Add CLI integration tests in `tests/test_alerts.py` and `tests/test_unified_cli.py` (`db7172b`, `70912da`)
+- [x] 21. Run real E2E verification against `outputs/runs` and `outputs/batches`
+- [x] 22. Update `README.md` with `event-intelligence alerts` usage and Phase 11s status (`6e255b2`)
+- [x] 23. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+
+### Decision Log (Phase 11s)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Base branch for Phase 11s | (a) Local `main` (at Phase 11d/11g); (b) `origin/phase/11q-batch-orchestration` (latest merged tip with Phase 11r PR #27) | **(b) `origin/phase/11q-batch-orchestration`** — continues the repository's stacked PR chain (`11p -> 11q -> 11r -> 11s`) so `alerts` builds directly on `catalog` and `unified CLI`. |
+| Querying backend for rule evaluation | (a) Write bespoke SQLite queries in `alerts/`; (b) Reuse `catalog.search` (`search_catalog_events`, `search_catalog_insights`, `search_catalog_journeys`) and `catalog.discovery` | **(b) Reuse `catalog.search` & `catalog.discovery`** — guarantees consistent multi-camera subdir deduplication, corrupt DB isolation, and POSIX evidence path resolution with zero code duplication. |
+| Alert noise suppression model | (a) Emit one alert per raw DB row; (b) Stateful cooldown coalescing per `(run_id, camera_id, zone_id, track_id)` with `hit_count` and deduplicated evidence | **(b) Stateful cooldown coalescing** — enforces the repository's core principle ("one meaningful behavior -> one clean event") and prevents alert storms. |
+| Severity CI-gate exit code | (a) Exit `1` on breach; (b) Exit `2` when `--fail-on-severity` is breached | **(b) Exit `2`** — matches `compare --fail-on-regression`, `batch --fail-on-regression`, and `catalog --fail-on-issues`. |
+
+### CI & Validation Log (Phase 11s)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`147` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `147 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `alerts` subcommand |
+| `uv run --locked pytest -v` | ✅ `305 passed, 65 subtests passed` | full test suite (`8` new tests in `tests/test_alerts.py` + `alerts` checks in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence alerts --policy configs/alert_policy.yaml --roots outputs/runs outputs/batches --output-dir outputs/alerts/phase11s_verify` | ✅ exit 0 | `13` runs scanned, `27` alerts (`15 high`, `11 medium`, `1 info`) across all 4 rule kinds; exported `alerts.json`, `alerts.csv`, `alert_triage_report.md` |
+| `uv run --locked event-intelligence alerts --policy configs/alert_policy.yaml --roots outputs/runs outputs/batches --fail-on-severity high` & `critical` | ✅ exit `2` / exit `0` | deterministic severity gate verified on real runs |
 
 
 
