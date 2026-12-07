@@ -200,3 +200,118 @@ class AlertPolicy:
             description=str(data.get("description", "")).strip(),
             rules=tuple(AlertRule.from_dict(item) for item in raw_rules),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AlertRecord:
+    """Single prioritized, cooldown-coalesced alert emitted by a policy rule."""
+
+    alert_id: str
+    rule_id: str
+    rule_name: str
+    rule_kind: str
+    severity: str
+    run_id: str
+    run_dir: str
+    camera_id: str
+    zone_id: str
+    track_id: int | None
+    start_time: float
+    end_time: float
+    hit_count: int
+    summary: str
+    source_ids: tuple[str, ...] = ()
+    evidence_snapshots: tuple[str, ...] = ()
+    evidence_clips: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize alert record to a JSON-compatible dictionary."""
+        return {
+            "alert_id": self.alert_id,
+            "rule_id": self.rule_id,
+            "rule_name": self.rule_name,
+            "rule_kind": self.rule_kind,
+            "severity": self.severity,
+            "run_id": self.run_id,
+            "run_dir": self.run_dir,
+            "camera_id": self.camera_id,
+            "zone_id": self.zone_id,
+            "track_id": self.track_id,
+            "start_time": round(self.start_time, 4),
+            "end_time": round(self.end_time, 4),
+            "hit_count": self.hit_count,
+            "summary": self.summary,
+            "source_ids": list(self.source_ids),
+            "evidence_snapshots": list(self.evidence_snapshots),
+            "evidence_clips": list(self.evidence_clips),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RuleEvaluationSummary:
+    """Execution statistics for one rule across an alert evaluation pass."""
+
+    rule_id: str
+    rule_name: str
+    rule_kind: str
+    severity: str
+    enabled: bool
+    raw_matches: int
+    emitted_alerts: int
+    suppressed_matches: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize rule summary to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class AlertEvaluationReport:
+    """Complete result of evaluating an AlertPolicy against one or more runs."""
+
+    policy_id: str
+    policy_name: str
+    roots: tuple[str, ...]
+    scanned_runs: int
+    alerts: tuple[AlertRecord, ...] = ()
+    rule_summaries: tuple[RuleEvaluationSummary, ...] = ()
+
+    @property
+    def total_alerts(self) -> int:
+        """Total number of emitted alerts."""
+        return len(self.alerts)
+
+    @property
+    def severity_counts(self) -> dict[str, int]:
+        """Count of emitted alerts per severity level."""
+        counts = dict.fromkeys(SEVERITY_RANK, 0)
+        for alert in self.alerts:
+            if alert.severity in counts:
+                counts[alert.severity] += 1
+        return counts
+
+    @property
+    def highest_severity(self) -> str | None:
+        """Highest severity among emitted alerts, or None if no alerts fired."""
+        if not self.alerts:
+            return None
+        return max(self.alerts, key=lambda a: SEVERITY_RANK[a.severity]).severity
+
+    def exceeds_severity(self, threshold: str) -> bool:
+        """Return True if any emitted alert meets or exceeds ``threshold``."""
+        min_rank = SEVERITY_RANK[normalize_severity(threshold)]
+        return any(SEVERITY_RANK[a.severity] >= min_rank for a in self.alerts)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize evaluation report to a JSON-compatible dictionary."""
+        return {
+            "policy_id": self.policy_id,
+            "policy_name": self.policy_name,
+            "roots": list(self.roots),
+            "scanned_runs": self.scanned_runs,
+            "total_alerts": self.total_alerts,
+            "highest_severity": self.highest_severity,
+            "severity_counts": self.severity_counts,
+            "rule_summaries": [s.to_dict() for s in self.rule_summaries],
+            "alerts": [a.to_dict() for a in self.alerts],
+        }
