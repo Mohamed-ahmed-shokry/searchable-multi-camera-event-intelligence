@@ -155,3 +155,48 @@ class AlertRule:
                 else None
             ),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AlertPolicy:
+    """Declarative collection of surveillance alert rules."""
+
+    policy_id: str
+    name: str
+    description: str = ""
+    rules: tuple[AlertRule, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.policy_id.strip():
+            raise ValueError("policy_id must be non-empty")
+        if not self.name.strip():
+            raise ValueError("name must be non-empty")
+
+    @property
+    def enabled_rules(self) -> tuple[AlertRule, ...]:
+        """Return only enabled rules in policy order."""
+        return tuple(rule for rule in self.rules if rule.enabled)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize policy to a JSON-compatible dictionary."""
+        return {
+            "policy_id": self.policy_id,
+            "name": self.name,
+            "description": self.description,
+            "rules": [rule.to_dict() for rule in self.rules],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> AlertPolicy:
+        """Instantiate an AlertPolicy from a parsed YAML/JSON mapping."""
+        if not isinstance(data, Mapping):
+            raise TypeError("Alert policy document must be a mapping")
+        raw_rules = data.get("rules", [])
+        if not isinstance(raw_rules, list):
+            raise TypeError("'rules' must be a list of rule mappings")
+        return cls(
+            policy_id=str(data.get("policy_id", "")).strip(),
+            name=str(data.get("name", "")).strip(),
+            description=str(data.get("description", "")).strip(),
+            rules=tuple(AlertRule.from_dict(item) for item in raw_rules),
+        )
