@@ -273,3 +273,73 @@ class TestAlertEventAndInsightEvaluation(unittest.TestCase):
             self.assertEqual(report.highest_severity, "critical")
             self.assertTrue(report.exceeds_severity("high"))
             self.assertFalse(report.rule_summaries[1].enabled)
+
+
+class TestAlertJourneyAndZoneOccupancy(unittest.TestCase):
+    """Tests for cross-camera journey and single/multi-camera zone occupancy rules."""
+
+    def test_journey_and_multicam_zone_occupancy_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_alert_test_run(
+                root / "run_multicam",
+                cameras=["cam_entrance", "cam_aisle"],
+                journeys=[
+                    (
+                        "jr_0001",
+                        "test_topo",
+                        2,
+                        json.dumps(["cam_entrance", "cam_aisle"]),
+                        1.0,
+                        12.0,
+                        11.0,
+                        0.85,
+                        "[]",
+                    )
+                ],
+                multicam_analytics={
+                    "cam_entrance": [
+                        {
+                            "zone_id": "entry_hall",
+                            "peak_occupancy": 4,
+                            "total_dwell_seconds": 28.5,
+                        }
+                    ],
+                    "cam_aisle": [
+                        {
+                            "zone_id": "aisle_1",
+                            "peak_occupancy": 1,
+                            "total_dwell_seconds": 3.0,
+                        }
+                    ],
+                },
+            )
+            policy = AlertPolicy(
+                policy_id="mc_policy",
+                name="Multi-Cam Policy",
+                rules=(
+                    AlertRule(
+                        rule_id="jr_rule",
+                        name="Multi-Hop Journey",
+                        kind="journey",
+                        severity="low",
+                        min_hops=2,
+                        min_confidence=0.5,
+                    ),
+                    AlertRule(
+                        rule_id="occ_rule",
+                        name="High Occupancy",
+                        kind="zone_occupancy",
+                        severity="high",
+                        min_peak_occupancy=3,
+                    ),
+                ),
+            )
+            report = evaluate_alert_policy(policy, [root])
+            self.assertEqual(report.total_alerts, 2)
+            # Ordered by descending severity: high (occ_rule) before low (jr_rule)
+            self.assertEqual(report.alerts[0].rule_id, "occ_rule")
+            self.assertEqual(report.alerts[0].camera_id, "cam_entrance")
+            self.assertEqual(report.alerts[0].zone_id, "entry_hall")
+            self.assertEqual(report.alerts[1].rule_id, "jr_rule")
+            self.assertEqual(report.alerts[1].source_ids, ("jr_0001",))
