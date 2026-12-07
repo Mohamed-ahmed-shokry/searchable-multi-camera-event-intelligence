@@ -12,6 +12,7 @@ from pathlib import Path
 from event_intelligence.alerts import (
     AlertPolicy,
     AlertRule,
+    evaluate_alert_policy,
     load_alert_policy,
     validate_alert_policy,
 )
@@ -118,3 +119,157 @@ class TestAlertPolicyValidation(unittest.TestCase):
                 load_alert_policy(bad_yaml)
             with self.assertRaises(FileNotFoundError):
                 load_alert_policy(Path(tmp) / "missing.yaml")
+
+
+class TestAlertEventAndInsightEvaluation(unittest.TestCase):
+    """Tests for event/insight evaluation, cooldown coalescing, and min_count."""
+
+    def test_event_cooldown_coalescing_and_evidence_deduplication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_alert_test_run(
+                root / "run_1",
+                cameras=["cam_a"],
+                events=[
+                    (
+                        "evt_1",
+                        "cam_a",
+                        "dwell_time_event",
+                        7,
+                        "aisle",
+                        1.0,
+                        6.0,
+                        5.0,
+                        "snapshots/e1.jpg",
+                        "crops/e1.jpg",
+                        "clips/e1.mp4",
+                        "",
+                    ),
+                    (
+                        "evt_2",
+                        "cam_a",
+                        "dwell_time_event",
+                        7,
+                        "aisle",
+                        12.0,
+                        18.0,
+                        6.0,
+                        "snapshots/e2.jpg",
+                        "crops/e2.jpg",
+                        "clips/e2.mp4",
+                        "",
+                    ),
+                    (
+                        "evt_3",
+                        "cam_a",
+                        "dwell_time_event",
+                        7,
+                        "aisle",
+                        60.0,
+                        67.0,
+                        7.0,
+                        "snapshots/e3.jpg",
+                        "crops/e3.jpg",
+                        "",
+                        "",
+                    ),
+                ],
+            )
+            policy = AlertPolicy(
+                policy_id="dwell_coalesce",
+                name="Dwell Coalesce",
+                rules=(
+                    AlertRule(
+                        rule_id="dwell_5s",
+                        name="Long Dwell",
+                        kind="event",
+                        severity="medium",
+                        event_type="dwell_time_event",
+                        min_duration=5.0,
+                        cooldown_seconds=10.0,
+                    ),
+                ),
+            )
+            report = evaluate_alert_policy(policy, [root])
+            self.assertEqual(report.scanned_runs, 1)
+            self.assertEqual(report.total_alerts, 2)
+            first, second = report.alerts
+            self.assertEqual(first.hit_count, 2)
+            self.assertEqual(first.source_ids, ("evt_1", "evt_2"))
+            self.assertEqual(len(first.evidence_snapshots), 2)
+            self.assertEqual(len(first.evidence_clips), 2)
+            self.assertAlmostEqual(first.end_time, 18.0)
+            self.assertEqual(second.hit_count, 1)
+            self.assertEqual(second.source_ids, ("evt_3",))
+            self.assertEqual(report.rule_summaries[0].raw_matches, 3)
+            self.assertEqual(report.rule_summaries[0].suppressed_matches, 1)
+
+    def test_insight_severity_threshold_and_disabled_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_alert_test_run(
+                root / "run_ins",
+                cameras=["cam_a"],
+                insights=[
+                    (
+                        "ins_low",
+                        "cam_a",
+                        "loitering",
+                        "low",
+                        1,
+                        "lobby",
+                        1.0,
+                        10.0,
+                        9.0,
+                        "Minor linger",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    ),
+                    (
+                        "ins_crit",
+                        "cam_a",
+                        "loitering",
+                        "critical",
+                        2,
+                        "vault",
+                        5.0,
+                        45.0,
+                        40.0,
+                        "Critical loitering in vault",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "{}",
+                    ),
+                ],
+            )
+            policy = AlertPolicy(
+                policy_id="ins_policy",
+                name="Insight Policy",
+                rules=(
+                    AlertRule(
+                        rule_id="high_ins",
+                        name="High/Critical Insights",
+                        kind="insight",
+                        severity="critical",
+                        min_insight_severity="high",
+                    ),
+                    AlertRule(
+                        rule_id="disabled_rule",
+                        name="Disabled",
+                        kind="insight",
+                        severity="low",
+                        enabled=False,
+                    ),
+                ),
+            )
+            report = evaluate_alert_policy(policy, [root])
+            self.assertEqual(report.total_alerts, 1)
+            self.assertEqual(report.alerts[0].source_ids, ("ins_crit",))
+            self.assertEqual(report.highest_severity, "critical")
+            self.assertTrue(report.exceeds_severity("high"))
+            self.assertFalse(report.rule_summaries[1].enabled)
