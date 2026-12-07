@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 
+from event_intelligence.__main__ import main as cli_main
 from event_intelligence.alerts import (
     ALERT_CSV_COLUMNS,
     AlertPolicy,
@@ -411,3 +413,115 @@ class TestAlertReportingAndArtifacts(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(tuple(rows[0].keys()), ALERT_CSV_COLUMNS)
             self.assertEqual(rows[0]["rule_id"], "dwell_rule")
+
+
+class TestAlertsCliIntegration(unittest.TestCase):
+    """CLI integration tests for ``event-intelligence alerts``."""
+
+    def test_cli_validate_evaluate_and_fail_on_severity_exit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_alert_test_run(
+                root / "run_cli",
+                cameras=["cam_a"],
+                events=[
+                    (
+                        "evt_1",
+                        "cam_a",
+                        "dwell_time_event",
+                        1,
+                        "lobby",
+                        0.0,
+                        8.0,
+                        8.0,
+                        "snapshots/e1.jpg",
+                        "crops/e1.jpg",
+                        "",
+                        "",
+                    )
+                ],
+            )
+            policy_path = root / "policy.yaml"
+            policy_path.write_text(
+                (
+                    "policy_id: cli_policy\n"
+                    "name: CLI Policy\n"
+                    "rules:\n"
+                    "  - rule_id: dwell_med\n"
+                    "    name: Medium Dwell\n"
+                    "    kind: event\n"
+                    "    severity: high\n"
+                    "    event_type: dwell_time_event\n"
+                    "    min_duration: 5.0\n"
+                ),
+                encoding="utf-8",
+            )
+
+            # 1. --validate-only
+            buf_val = io.StringIO()
+            with redirect_stdout(buf_val):
+                rc_val = cli_main(
+                    [
+                        "alerts",
+                        "--policy",
+                        str(policy_path),
+                        "--validate-only",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_val, 0)
+            self.assertTrue(json.loads(buf_val.getvalue())["valid"])
+
+            # 2. Evaluate with --fail-on-severity high -> exit 2
+            out_dir = root / "out"
+            buf_fail = io.StringIO()
+            with redirect_stdout(buf_fail):
+                rc_fail = cli_main(
+                    [
+                        "alerts",
+                        "--policy",
+                        str(policy_path),
+                        "--roots",
+                        str(root),
+                        "--output-dir",
+                        str(out_dir),
+                        "--fail-on-severity",
+                        "high",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_fail, 2)
+            payload = json.loads(buf_fail.getvalue())
+            self.assertEqual(payload["total_alerts"], 1)
+            self.assertTrue((out_dir / "alerts.json").is_file())
+            self.assertTrue((out_dir / "alerts.csv").is_file())
+            self.assertTrue((out_dir / "alert_triage_report.md").is_file())
+
+            # 3. Evaluate with --fail-on-severity critical -> exit 0
+            buf_ok = io.StringIO()
+            with redirect_stdout(buf_ok):
+                rc_ok = cli_main(
+                    [
+                        "alerts",
+                        "--policy",
+                        str(policy_path),
+                        "--roots",
+                        str(root),
+                        "--fail-on-severity",
+                        "critical",
+                    ]
+                )
+            self.assertEqual(rc_ok, 0)
+
+            # 4. Missing policy file -> exit 2 with error on stderr
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc_err = cli_main(
+                    ["alerts", "--policy", str(root / "nonexistent.yaml")]
+                )
+            self.assertEqual(rc_err, 2)
+            self.assertIn("error:", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
