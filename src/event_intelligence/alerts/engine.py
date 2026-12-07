@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,9 +13,11 @@ from event_intelligence.alerts.types import (
     AlertRecord,
     AlertRule,
 )
+from event_intelligence.catalog.discovery import discover_run_dirs
 from event_intelligence.catalog.search import (
     search_catalog_events,
     search_catalog_insights,
+    search_catalog_journeys,
 )
 
 
@@ -243,4 +246,142 @@ def _evaluate_insight_rule(
                 summary=summary,
             )
         )
+    return matches
+
+
+def _evaluate_journey_rule(
+    rule: AlertRule,
+    roots: Sequence[Path],
+    *,
+    run_id_filter: str | None = None,
+    recursive: bool = True,
+) -> list[_RawRuleMatch]:
+    """Evaluate a declarative cross-camera ``journey`` rule across discovered runs."""
+    report = search_catalog_journeys(
+        roots,
+        camera_id=rule.camera_id,
+        min_hops=rule.min_hops,
+        min_confidence=rule.min_confidence,
+        run_id_filter=_effective_run_filter(rule.run_id_filter, run_id_filter),
+        recursive=recursive,
+    )
+    matches: list[_RawRuleMatch] = []
+    for hit in report.journeys:
+        if (
+            rule.run_id_filter
+            and run_id_filter
+            and run_id_filter.lower() not in hit.run_id.lower()
+        ):
+            continue
+        if (
+            rule.min_duration is not None
+            and hit.total_duration_seconds < rule.min_duration
+        ):
+            continue
+        cam_chain = " -> ".join(hit.cameras) if hit.cameras else "unknown"
+        summary = (
+            f"Cross-camera journey {hit.journey_id}: {cam_chain} "
+            f"({hit.hop_count} hops, {hit.total_duration_seconds:.2f}s, "
+            f"conf={hit.mean_confidence:.2f})"
+        )
+        matches.append(
+            _RawRuleMatch(
+                run_id=hit.run_id,
+                run_dir=hit.run_dir,
+                camera_id=cam_chain,
+                zone_id="",
+                track_id=None,
+                start_time=hit.start_time,
+                end_time=hit.end_time,
+                source_id=hit.journey_id,
+                summary=summary,
+            )
+        )
+    return matches
+
+
+def _collect_analytics_files(run_dir: Path) -> list[tuple[str, Path]]:
+    """Return ``(camera_id, analytics_summary.json path)`` pairs for a run."""
+    results: list[tuple[str, Path]] = []
+    cam_root = run_dir / "cameras"
+    if cam_root.is_dir():
+        for cam_dir in sorted(cam_root.iterdir()):
+            candidate = cam_dir / "analytics_summary.json"
+            if cam_dir.is_dir() and candidate.is_file():
+                results.append((cam_dir.name, candidate))
+    if not results:
+        top_level = run_dir / "analytics_summary.json"
+        if top_level.is_file():
+            results.append(("default", top_level))
+    return results
+
+
+def _evaluate_zone_occupancy_rule(
+    rule: AlertRule,
+    roots: Sequence[Path],
+    *,
+    run_id_filter: str | None = None,
+    recursive: bool = True,
+) -> list[_RawRuleMatch]:
+    """Evaluate a declarative ``zone_occupancy`` rule against ``analytics_summary.json``."""
+    run_dirs = discover_run_dirs(roots, recursive=recursive)
+    matches: list[_RawRuleMatch] = []
+
+    for run_dir in run_dirs:
+        run_id = run_dir.name
+        if run_id_filter and run_id_filter.lower() not in run_id.lower():
+            continue
+        if rule.run_id_filter and rule.run_id_filter.lower() not in run_id.lower():
+            continue
+
+        for cam_id, analytics_path in _collect_analytics_files(run_dir):
+            if rule.camera_id and cam_id != rule.camera_id:
+                continue
+            try:
+                payload = json.loads(analytics_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+
+            zone_rows = payload.get("zone_counts", [])
+            if not isinstance(zone_rows, list):
+                continue
+            for row in zone_rows:
+                if not isinstance(row, dict):
+                    continue
+                zid = str(row.get("zone_id", "")).strip()
+                if not zid:
+                    continue
+                if rule.zone_id and zid != rule.zone_id:
+                    continue
+                peak_occ = int(row.get("peak_occupancy", 0))
+                total_dwell = float(row.get("total_dwell_seconds", 0.0))
+
+                if (
+                    rule.min_peak_occupancy is not None
+                    and peak_occ < rule.min_peak_occupancy
+                ):
+                    continue
+                if (
+                    rule.min_total_dwell_seconds is not None
+                    and total_dwell < rule.min_total_dwell_seconds
+                ):
+                    continue
+
+                summary = (
+                    f"Zone '{zid}' occupancy/dwell threshold breached "
+                    f"(peak_occupancy={peak_occ}, total_dwell={total_dwell:.2f}s)"
+                )
+                matches.append(
+                    _RawRuleMatch(
+                        run_id=run_id,
+                        run_dir=run_dir.as_posix(),
+                        camera_id=cam_id,
+                        zone_id=zid,
+                        track_id=None,
+                        start_time=0.0,
+                        end_time=total_dwell,
+                        source_id=f"{cam_id}:{zid}",
+                        summary=summary,
+                    )
+                )
     return matches
