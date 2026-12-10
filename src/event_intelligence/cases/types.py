@@ -67,3 +67,80 @@ class BoundingBox:
     def to_dict(self) -> dict[str, Any]:
         """Serialize bounding box to a JSON-compatible dictionary."""
         return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class PackagedArtifact:
+    """Single file packaged inside a forensic case bundle with SHA-256 provenance."""
+
+    relative_path: str
+    artifact_type: str
+    sha256: str
+    byte_size: int
+    alert_id: str = ""
+    run_id: str = ""
+    camera_id: str = ""
+    source_path: str = ""
+    source_sha256: str = ""
+    redaction_applied: bool = False
+    redacted_box_count: int = 0
+    redacted_track_ids: tuple[int, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize packaged artifact metadata to a JSON-compatible dictionary."""
+        return {
+            "relative_path": self.relative_path,
+            "artifact_type": self.artifact_type,
+            "sha256": self.sha256,
+            "byte_size": self.byte_size,
+            "alert_id": self.alert_id,
+            "run_id": self.run_id,
+            "camera_id": self.camera_id,
+            "source_path": self.source_path,
+            "source_sha256": self.source_sha256,
+            "redaction_applied": self.redaction_applied,
+            "redacted_box_count": self.redacted_box_count,
+            "redacted_track_ids": list(self.redacted_track_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CaseManifest:
+    """Self-contained forensic case manifest with redaction and chain-of-custody metadata."""
+
+    case_id: str
+    title: str
+    created_at: str
+    policy_id: str
+    policy_name: str
+    redaction: RedactionConfig
+    alert_count: int
+    severity_counts: dict[str, int]
+    artifacts: tuple[PackagedArtifact, ...] = ()
+    alerts: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def redacted_snapshot_count(self) -> int:
+        """Number of packaged snapshots that had visual redaction applied."""
+        return sum(
+            1
+            for a in self.artifacts
+            if a.artifact_type == "snapshot" and a.redaction_applied
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize case manifest to a JSON-compatible dictionary."""
+        return {
+            "schema_version": 1,
+            "case_id": self.case_id,
+            "title": self.title,
+            "created_at": self.created_at,
+            "policy_id": self.policy_id,
+            "policy_name": self.policy_name,
+            "redaction": self.redaction.to_dict(),
+            "alert_count": self.alert_count,
+            "redacted_snapshot_count": self.redacted_snapshot_count,
+            "severity_counts": dict(self.severity_counts),
+            "artifacts": [a.to_dict() for a in self.artifacts],
+            "alerts": list(self.alerts),
+        }
