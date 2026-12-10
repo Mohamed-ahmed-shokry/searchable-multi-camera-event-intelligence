@@ -40,6 +40,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.alerts.__main__",
         "Evaluate declarative YAML alert policies and export incident triage reports.",
     ),
+    "cases": (
+        "event_intelligence.cases.__main__",
+        "Package forensic alert cases with visual redaction and SHA-256 verification.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
