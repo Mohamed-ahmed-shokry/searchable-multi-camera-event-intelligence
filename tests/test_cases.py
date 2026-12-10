@@ -27,6 +27,7 @@ from event_intelligence.cases import (
     lookup_snapshot_boxes,
     redact_image_regions,
     redact_snapshot_file,
+    verify_case_package,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -314,3 +315,77 @@ class TestCasePackagingAndJsonRoundtrip(unittest.TestCase):
             )
             self.assertEqual(raw_manifest["schema_version"], 1)
             self.assertEqual(len(raw_manifest["artifacts"]), 4)
+
+
+class TestCaseChainOfCustodyVerification(unittest.TestCase):
+    """Tests for verify_case_package integrity and tamper detection."""
+
+    def test_verify_intact_tampered_and_missing_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run_01"
+            _, snap_path, clip_path = _create_case_test_run(run_dir)
+            report = AlertEvaluationReport(
+                policy_id="pol_01",
+                policy_name="Test Policy",
+                roots=(root.as_posix(),),
+                scanned_runs=1,
+                alerts=(
+                    AlertRecord(
+                        alert_id="alrt_0001",
+                        rule_id="r_dwell",
+                        rule_name="High Dwell",
+                        rule_kind="event",
+                        severity="high",
+                        run_id="run_01",
+                        run_dir=run_dir.as_posix(),
+                        camera_id="cam_a",
+                        zone_id="entrance",
+                        track_id=1,
+                        start_time=1.0,
+                        end_time=6.0,
+                        hit_count=1,
+                        summary="Track 1 dwelled 5s in entrance.",
+                        evidence_snapshots=(snap_path.as_posix(),),
+                        evidence_clips=(clip_path.as_posix(),),
+                    ),
+                ),
+            )
+            case_dir = root / "case_verify"
+            manifest = build_case_package(report, case_dir)
+
+            ok = verify_case_package(case_dir)
+            self.assertTrue(ok.is_valid)
+            self.assertEqual(ok.checked_files, len(manifest.artifacts))
+            self.assertEqual(ok.passed_files, len(manifest.artifacts))
+
+            # Tamper with case_dossier.md
+            dossier_path = case_dir / "case_dossier.md"
+            dossier_path.write_text(
+                dossier_path.read_text(encoding="utf-8") + "\nTAMPERED\n",
+                encoding="utf-8",
+            )
+            tampered = verify_case_package(case_dir)
+            self.assertFalse(tampered.is_valid)
+            codes = {f.code for f in tampered.findings}
+            self.assertIn("sha256_mismatch", codes)
+            self.assertIn("size_mismatch", codes)
+
+            # Delete alerts.csv
+            (case_dir / "alerts.csv").unlink()
+            missing = verify_case_package(case_dir)
+            self.assertFalse(missing.is_valid)
+            self.assertIn("missing_file", {f.code for f in missing.findings})
+
+    def test_verify_missing_or_corrupt_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_dir = Path(tmp) / "empty_case"
+            empty_dir.mkdir()
+            res_missing = verify_case_package(empty_dir)
+            self.assertFalse(res_missing.is_valid)
+            self.assertEqual(res_missing.findings[0].code, "manifest_missing")
+
+            (empty_dir / "case_manifest.json").write_text("{bad json", encoding="utf-8")
+            res_corrupt = verify_case_package(empty_dir)
+            self.assertFalse(res_corrupt.is_valid)
+            self.assertEqual(res_corrupt.findings[0].code, "manifest_error")
