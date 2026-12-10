@@ -144,3 +144,43 @@ class CaseManifest:
             "artifacts": [a.to_dict() for a in self.artifacts],
             "alerts": list(self.alerts),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationFinding:
+    """Single chain-of-custody verification failure or warning."""
+
+    code: str
+    relative_path: str
+    message: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize finding to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class CaseVerificationReport:
+    """Result of verifying a forensic case package against its SHA-256 manifest."""
+
+    case_dir: str
+    case_id: str
+    checked_files: int
+    passed_files: int
+    findings: tuple[VerificationFinding, ...] = ()
+
+    @property
+    def is_valid(self) -> bool:
+        """True when zero integrity findings were recorded."""
+        return len(self.findings) == 0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize verification report to a JSON-compatible dictionary."""
+        return {
+            "case_dir": self.case_dir,
+            "case_id": self.case_id,
+            "is_valid": self.is_valid,
+            "checked_files": self.checked_files,
+            "passed_files": self.passed_files,
+            "findings": [f.to_dict() for f in self.findings],
+        }
