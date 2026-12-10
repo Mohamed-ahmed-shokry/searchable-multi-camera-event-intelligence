@@ -60,9 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--run-id",
-        dest="run_ids",
-        action="append",
-        help="Restrict --policy evaluation to specific run ID(s) (repeatable).",
+        dest="run_id_filter",
+        help="Restrict --policy evaluation to runs matching this run ID substring.",
     )
     parser.add_argument(
         "--min-severity",
@@ -184,7 +183,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             policy,
             args.roots,
             recursive=not args.no_recursive,
-            run_ids=args.run_ids,
+            run_id_filter=args.run_id_filter,
             min_severity=args.min_severity,
         )
 
