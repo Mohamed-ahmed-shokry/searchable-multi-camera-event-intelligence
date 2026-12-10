@@ -90,67 +90,98 @@ def redact_image_regions(
     return output, tuple(sorted(set(redacted_ids)))
 
 
+def _table_has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    """Return True if ``table`` exists and has ``column``."""
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    return column in cols
+
+
 def _resolve_target_frame_id(
     conn: sqlite3.Connection,
     camera_id: str,
     start_time: float,
     end_time: float,
     subject_track_id: int | None,
+    *,
+    obs_has_cam: bool,
+    traj_has_cam: bool,
+    has_cameras_table: bool,
 ) -> int | None:
     """Resolve the most representative frame_id for an alert window."""
     midpoint = (start_time + end_time) / 2.0
-    cam_clause = "AND camera_id = ?" if camera_id else ""
-    cam_params: tuple[object, ...] = (camera_id,) if camera_id else ()
+    use_cam = bool(camera_id)
 
     if subject_track_id is not None:
+        join_cam = (
+            "AND t.camera_id = o.camera_id" if (obs_has_cam and traj_has_cam) else ""
+        )
+        where_cam = "AND o.camera_id = ?" if (use_cam and obs_has_cam) else ""
+        params: list[object] = [subject_track_id, start_time, end_time]
+        if where_cam:
+            params.append(camera_id)
+        params.append(midpoint)
         row = conn.execute(
             f"""
             SELECT o.frame_id
             FROM track_observations o
             JOIN trajectories t
-              ON t.camera_id = o.camera_id
-             AND t.track_id = o.track_id
+              ON t.track_id = o.track_id
              AND t.frame_id = o.frame_id
+             {join_cam}
             WHERE o.track_id = ?
               AND t.timestamp >= ?
               AND t.timestamp <= ?
-              {cam_clause.replace("camera_id", "o.camera_id")}
+              {where_cam}
             ORDER BY o.confidence DESC, ABS(t.timestamp - ?) ASC
             LIMIT 1
             """,
-            (subject_track_id, start_time, end_time, *cam_params, midpoint),
+            params,
         ).fetchone()
         if row is not None:
             return int(row[0])
 
+    traj_cam = "AND camera_id = ?" if (use_cam and traj_has_cam) else ""
+    traj_params: list[object] = [start_time, end_time]
+    if traj_cam:
+        traj_params.append(camera_id)
+    traj_params.append(midpoint)
     row = conn.execute(
         f"""
         SELECT frame_id
         FROM trajectories
-        WHERE timestamp >= ? AND timestamp <= ? {cam_clause}
+        WHERE timestamp >= ? AND timestamp <= ? {traj_cam}
         ORDER BY ABS(timestamp - ?) ASC
         LIMIT 1
         """,
-        (start_time, end_time, *cam_params, midpoint),
+        traj_params,
     ).fetchone()
     if row is not None:
         return int(row[0])
 
-    fps_row = conn.execute(
-        f"SELECT fps FROM cameras WHERE 1=1 {cam_clause} LIMIT 1",
-        cam_params,
-    ).fetchone()
-    fps = float(fps_row[0]) if fps_row is not None and float(fps_row[0]) > 0 else 30.0
+    fps = 30.0
+    if has_cameras_table:
+        cam_clause = "WHERE camera_id = ?" if use_cam else ""
+        cam_params: tuple[object, ...] = (camera_id,) if use_cam else ()
+        fps_row = conn.execute(
+            f"SELECT fps FROM cameras {cam_clause} LIMIT 1",
+            cam_params,
+        ).fetchone()
+        if fps_row is not None and float(fps_row[0]) > 0:
+            fps = float(fps_row[0])
+
     est_frame = max(0, round(midpoint * fps))
+    obs_cam = "WHERE camera_id = ?" if (use_cam and obs_has_cam) else ""
+    obs_params: list[object] = [camera_id] if obs_cam else []
+    obs_params.append(est_frame)
     obs_row = conn.execute(
         f"""
         SELECT frame_id
         FROM track_observations
-        WHERE 1=1 {cam_clause}
+        {obs_cam}
         ORDER BY ABS(frame_id - ?) ASC
         LIMIT 1
         """,
-        (*cam_params, est_frame),
+        obs_params,
     ).fetchone()
     return int(obs_row[0]) if obs_row is not None else None
 
@@ -181,12 +212,23 @@ def lookup_snapshot_boxes(
             }
             if "track_observations" not in tables:
                 return ()
+            obs_has_cam = _table_has_column(conn, "track_observations", "camera_id")
+            traj_has_cam = "trajectories" in tables and _table_has_column(
+                conn, "trajectories", "camera_id"
+            )
             frame_id = _resolve_target_frame_id(
-                conn, cam_filter, start_time, end_time, subject_track_id
+                conn,
+                cam_filter,
+                start_time,
+                end_time,
+                subject_track_id,
+                obs_has_cam=obs_has_cam,
+                traj_has_cam=traj_has_cam,
+                has_cameras_table="cameras" in tables,
             )
             if frame_id is None:
                 return ()
-            if cam_filter:
+            if cam_filter and obs_has_cam:
                 rows = conn.execute(
                     """
                     SELECT track_id, x1, y1, x2, y2
