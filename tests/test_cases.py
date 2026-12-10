@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 
+import cv2
 import numpy as np
 
 from event_intelligence.cases import (
     BoundingBox,
     RedactionConfig,
     clamp_box,
+    compute_file_sha256,
+    lookup_snapshot_boxes,
     redact_image_regions,
+    redact_snapshot_file,
 )
+from event_intelligence.storage.search_events import SCHEMA_DDL
 
 
 def _make_textured_frame(width: int = 200, height: int = 120) -> np.ndarray:
@@ -97,3 +106,116 @@ class TestRedactionConfigAndOpenCV(unittest.TestCase):
         self.assertFalse(
             np.array_equal(out_all[15:100, 110:180], frame[15:100, 110:180])
         )
+
+
+def _create_case_test_run(run_dir: Path) -> tuple[Path, Path, Path]:
+    """Create a synthetic run with intelligence.db, snapshot JPG, and clip MP4."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    snap_dir = run_dir / "snapshots"
+    clip_dir = run_dir / "clips"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    clip_dir.mkdir(parents=True, exist_ok=True)
+
+    snap_path = snap_dir / "evt_0001_1.jpg"
+    cv2.imwrite(str(snap_path), _make_textured_frame())
+    clip_path = clip_dir / "evt_0001_1.mp4"
+    clip_path.write_bytes(b"synthetic-mp4-evidence-bytes-v1")
+
+    db_path = run_dir / "intelligence.db"
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        conn.executescript(SCHEMA_DDL)
+        conn.execute(
+            "INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("cam_a", "cam_a.mp4", 10.0, 200, 120, 100, "2026-12-10T00:00:00Z"),
+        )
+        conn.execute(
+            "INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("cam_b", "cam_b.mp4", 10.0, 200, 120, 100, "2026-12-10T00:00:00Z"),
+        )
+        # Frame 25 at t=2.5s on cam_a has subject track 1 and bystander track 2
+        conn.execute(
+            "INSERT INTO trajectories VALUES (?, ?, ?, ?, ?, ?)",
+            (1, "cam_a", 25, 2.5, 40.0, 90.0),
+        )
+        conn.execute(
+            "INSERT INTO trajectories VALUES (?, ?, ?, ?, ?, ?)",
+            (2, "cam_a", 25, 2.5, 145.0, 100.0),
+        )
+        conn.execute(
+            "INSERT INTO track_observations (camera_id, frame_id, track_id, x1, y1, x2, y2, confidence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("cam_a", 25, 1, 10.0, 10.0, 70.0, 90.0, 0.92),
+        )
+        conn.execute(
+            "INSERT INTO track_observations (camera_id, frame_id, track_id, x1, y1, x2, y2, confidence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("cam_a", 25, 2, 110.0, 15.0, 180.0, 100.0, 0.88),
+        )
+        # Different camera track at same frame should not leak into cam_a lookup
+        conn.execute(
+            "INSERT INTO track_observations (camera_id, frame_id, track_id, x1, y1, x2, y2, confidence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("cam_b", 25, 99, 5.0, 5.0, 50.0, 50.0, 0.95),
+        )
+        conn.execute(
+            "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "evt_0001",
+                "cam_a",
+                "dwell_time_event",
+                1,
+                "entrance",
+                1.0,
+                6.0,
+                5.0,
+                "snapshots/evt_0001_1.jpg",
+                "",
+                "clips/evt_0001_1.mp4",
+                "",
+            ),
+        )
+        conn.commit()
+    return db_path, snap_path, clip_path
+
+
+class TestSnapshotBoxLookupAndFileRedaction(unittest.TestCase):
+    """Tests for SQLite bounding-box lookup and non-destructive file redaction."""
+
+    def test_lookup_snapshot_boxes_filters_camera(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path, _, _ = _create_case_test_run(Path(tmp) / "run_01")
+            boxes = lookup_snapshot_boxes(
+                db_path,
+                camera_id="cam_a",
+                start_time=1.0,
+                end_time=6.0,
+                subject_track_id=1,
+            )
+            self.assertEqual([b.track_id for b in boxes], [1, 2])
+            self.assertEqual(lookup_snapshot_boxes(Path(tmp) / "missing.db"), ())
+
+    def test_redact_snapshot_file_leaves_source_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path, snap_path, _ = _create_case_test_run(root / "run_01")
+            orig_hash = compute_file_sha256(snap_path)
+            boxes = lookup_snapshot_boxes(
+                db_path,
+                camera_id="cam_a",
+                start_time=1.0,
+                end_time=6.0,
+                subject_track_id=1,
+            )
+            dst_path = root / "out" / "redacted.jpg"
+            applied, redacted_ids = redact_snapshot_file(
+                snap_path,
+                dst_path,
+                boxes,
+                RedactionConfig(mode="bystanders", method="blur", kernel_size=15),
+                subject_track_id=1,
+            )
+            self.assertTrue(applied)
+            self.assertEqual(redacted_ids, (2,))
+            self.assertTrue(dst_path.is_file())
+            self.assertEqual(compute_file_sha256(snap_path), orig_hash)
+            self.assertNotEqual(compute_file_sha256(dst_path), orig_hash)
