@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from event_intelligence.__main__ import main as cli_main
 from event_intelligence.alerts import (
     AlertEvaluationReport,
     AlertRecord,
@@ -389,3 +391,67 @@ class TestCaseChainOfCustodyVerification(unittest.TestCase):
             res_corrupt = verify_case_package(empty_dir)
             self.assertFalse(res_corrupt.is_valid)
             self.assertEqual(res_corrupt.findings[0].code, "manifest_error")
+
+
+class TestCasesCliIntegration(unittest.TestCase):
+    """CLI integration tests for ``event-intelligence cases``."""
+
+    def test_cli_policy_package_redact_and_verify_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_root = root / "runs"
+            _create_case_test_run(runs_root / "run_01")
+
+            policy_path = root / "policy.yaml"
+            policy_path.write_text(
+                "policy_id: cli_test\n"
+                "name: CLI Case Policy\n"
+                "rules:\n"
+                "  - rule_id: dwell_high\n"
+                "    name: Dwell Alert\n"
+                "    kind: event\n"
+                "    severity: high\n"
+                "    event_type: dwell_time_event\n"
+                "    min_duration: 2.0\n",
+                encoding="utf-8",
+            )
+
+            case_dir = root / "case_cli"
+            buf_pkg = io.StringIO()
+            with redirect_stdout(buf_pkg):
+                rc_pkg = cli_main(
+                    [
+                        "cases",
+                        "--policy",
+                        str(policy_path),
+                        "--roots",
+                        str(runs_root),
+                        "--redact",
+                        "bystanders",
+                        "--redact-method",
+                        "blur",
+                        "--output-dir",
+                        str(case_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_pkg, 0)
+            pkg_payload = json.loads(buf_pkg.getvalue())
+            self.assertEqual(pkg_payload["alert_count"], 1)
+            self.assertEqual(pkg_payload["redacted_snapshot_count"], 1)
+
+            buf_ok = io.StringIO()
+            with redirect_stdout(buf_ok):
+                rc_ok = cli_main(["cases", "--verify", str(case_dir), "--json"])
+            self.assertEqual(rc_ok, 0)
+            ok_payload = json.loads(buf_ok.getvalue())
+            self.assertTrue(ok_payload["is_valid"])
+
+            # Tamper with alerts.csv -> --verify must exit 2
+            (case_dir / "alerts.csv").write_text("tampered\n", encoding="utf-8")
+            buf_bad = io.StringIO()
+            with redirect_stdout(buf_bad):
+                rc_bad = cli_main(["cases", "--verify", str(case_dir), "--json"])
+            self.assertEqual(rc_bad, 2)
+            bad_payload = json.loads(buf_bad.getvalue())
+            self.assertFalse(bad_payload["is_valid"])
