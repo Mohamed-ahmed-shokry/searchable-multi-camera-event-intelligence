@@ -1,0 +1,41 @@
+# Phase 11s: Declarative Surveillance Alert Policy
+# Run with:
+#   uv run --locked event-intelligence alerts --policy configs/alert_policy.yaml --roots outputs/runs outputs/batches
+policy_id: default_surveillance_triage
+name: Default Multi-Camera Surveillance Triage Policy
+description: >-
+  Baseline declarative policy covering extended zone dwell events, high/critical
+  behavioral insights, multi-camera journeys, and elevated zone occupancy.
+
+rules:
+  - rule_id: extended_dwell_alert
+    name: Extended Zone Dwell
+    kind: event
+    severity: medium
+    description: Flag continuous dwell-time events lasting at least 5 seconds.
+    event_type: dwell_time_event
+    min_duration: 5.0
+    cooldown_seconds: 15.0
+
+  - rule_id: high_severity_behavior_insight
+    name: High/Critical Behavioral Insight
+    kind: insight
+    severity: high
+    description: Escalate any behavioral insight rated high or critical.
+    min_insight_severity: high
+    cooldown_seconds: 10.0
+
+  - rule_id: cross_camera_journey_detected
+    name: Multi-Camera Journey Sighting
+    kind: journey
+    severity: info
+    description: Surface stitched cross-camera journeys with at least one hop.
+    min_hops: 1
+    min_confidence: 0.30
+
+  - rule_id: elevated_zone_occupancy
+    name: Elevated Zone Occupancy
+    kind: zone_occupancy
+    severity: medium
+    description: Alert when a monitored zone reaches peak occupancy of 2 or more people.
+    min_peak_occupancy: 2
