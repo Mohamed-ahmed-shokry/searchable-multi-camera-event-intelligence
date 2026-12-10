@@ -205,6 +205,34 @@ class TestSnapshotBoxLookupAndFileRedaction(unittest.TestCase):
             self.assertEqual([b.track_id for b in boxes], [1, 2])
             self.assertEqual(lookup_snapshot_boxes(Path(tmp) / "missing.db"), ())
 
+    def test_lookup_snapshot_boxes_legacy_schema_without_camera_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            with closing(sqlite3.connect(str(db_path))) as conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE trajectories (
+                        track_id INTEGER, frame_id INTEGER, timestamp REAL, x REAL, y REAL
+                    );
+                    CREATE TABLE track_observations (
+                        frame_id INTEGER, track_id INTEGER,
+                        x1 REAL, y1 REAL, x2 REAL, y2 REAL, confidence REAL
+                    );
+                    """
+                )
+                conn.execute("INSERT INTO trajectories VALUES (4, 10, 1.0, 50.0, 80.0)")
+                conn.execute(
+                    "INSERT INTO track_observations VALUES (10, 4, 10, 10, 60, 80, 0.9)"
+                )
+                conn.execute(
+                    "INSERT INTO track_observations VALUES (10, 7, 100, 15, 160, 95, 0.85)"
+                )
+                conn.commit()
+            boxes = lookup_snapshot_boxes(
+                db_path, start_time=0.0, end_time=2.0, subject_track_id=4
+            )
+            self.assertEqual([b.track_id for b in boxes], [4, 7])
+
     def test_redact_snapshot_file_leaves_source_untouched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
