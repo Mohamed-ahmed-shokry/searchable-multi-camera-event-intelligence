@@ -3321,6 +3321,90 @@ uv run --locked pytest -v
 | `uv run --locked event-intelligence alerts --policy configs/alert_policy.yaml --roots outputs/runs outputs/batches --output-dir outputs/alerts/phase11s_verify` | ✅ exit 0 | `13` runs scanned, `27` alerts (`15 high`, `11 medium`, `1 info`) across all 4 rule kinds; exported `alerts.json`, `alerts.csv`, `alert_triage_report.md` |
 | `uv run --locked event-intelligence alerts --policy configs/alert_policy.yaml --roots outputs/runs outputs/batches --fail-on-severity high` & `critical` | ✅ exit `2` / exit `0` | deterministic severity gate verified on real runs |
 
+---
+
+## Active Phase: 11t — Forensic Alert Case Packaging, Bystander Visual Redaction & Chain-of-Custody Verification (2026-12-10)
+
+### Objective
+
+Close the offline surveillance-to-review loop by introducing `event_intelligence.cases`, a self-contained
+forensic case packager that converts evaluated alerts (from `alerts.json` or live policy evaluation) into
+portable, tamper-evident case bundles with **OpenCV visual privacy redaction** (`none`, `bystanders`,
+`all` via Gaussian blur or pixelation driven by tracked person bounding boxes in `intelligence.db`) and
+**SHA-256 chain-of-custody verification**.
+
+Demonstrable end-to-end outcome: running
+`uv run --locked event-intelligence cases --policy configs/alert_policy.yaml --roots outputs/runs --min-severity high --redact bystanders --output-dir outputs/cases/phase11t_verify`
+packages matching alerts, copies clips, redacts non-subject bystanders in packaged snapshots without
+modifying source runs, writes `case_manifest.json`, `alerts.csv`, and `case_dossier.md` with local POSIX
+evidence links, and passes `uv run --locked event-intelligence cases --verify outputs/cases/phase11t_verify`
+(exiting `0` when intact and `2` on any tampered or missing file).
+
+### Scope
+
+- `src/event_intelligence/cases/types.py`: frozen domain dataclasses (`RedactionConfig`, `BoundingBox`, `PackagedArtifact`, `CaseManifest`, `VerificationFinding`, `CaseVerificationReport`).
+- `src/event_intelligence/cases/redaction.py`: OpenCV Gaussian blur / pixelation region redactor (`clamp_box`, `redact_image_regions`, `lookup_snapshot_boxes`, `redact_snapshot_file`).
+- `src/event_intelligence/cases/report.py`: Markdown forensic dossier renderer (`generate_case_dossier_markdown`).
+- `src/event_intelligence/cases/packager.py`: SHA-256 hashing, `alerts.json` loader, and self-contained case packager (`compute_file_sha256`, `load_alert_report_from_json`, `build_case_package`).
+- `src/event_intelligence/cases/verify.py`: chain-of-custody manifest & SHA-256 verifier (`verify_case_package`).
+- `src/event_intelligence/cases/__init__.py` & `__main__.py`: public API exports and CLI (`--from-alerts`, `--policy`, `--roots`, `--min-severity`, `--redact`, `--redact-method`, `--case-id`, `--title`, `--output-dir`, `--verify`, `--json`).
+- Unified CLI registration (`cases` subcommand in `src/event_intelligence/__main__.py` and package docstring in `src/event_intelligence/__init__.py`).
+- Unit and CLI integration tests (`tests/test_cases.py`, `tests/test_unified_cli.py`).
+- Real E2E execution against `outputs/runs`, plus `README.md` and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| 1 | `RedactionConfig` and OpenCV `redact_image_regions()` accurately redact `bystanders` (preserving subject track pixels) and `all` tracks using both `blur` and `pixelate`, safely clamping boundary/tiny boxes | ⬜ | Pending |
+| 2 | `lookup_snapshot_boxes()` resolves person bounding boxes from `intelligence.db` (`track_observations` / `trajectories`) for single- and multi-camera runs | ⬜ | Pending |
+| 3 | `build_case_package()` builds a portable case directory (`case_manifest.json`, `case_dossier.md`, `alerts.csv`, `media/`) from an `AlertEvaluationReport` or `alerts.json` with SHA-256 checksums and redaction provenance, leaving source run artifacts untouched | ⬜ | Pending |
+| 4 | `verify_case_package()` verifies manifest integrity, file existence, byte sizes, and SHA-256 digests, returning `is_valid=True` on intact packages and reporting `missing_file` / `sha256_mismatch` / `size_mismatch` / `manifest_error` on tampered packages | ⬜ | Pending |
+| 5 | `event-intelligence cases` (and `python -m event_intelligence.cases`) supports `--from-alerts`, `--policy` + `--roots`, `--min-severity`, `--redact`, `--redact-method`, `--output-dir`, `--verify` (exit `0` pass / `2` fail), and `--json` | ⬜ | Pending |
+| 6 | Real E2E execution against `outputs/runs` with `configs/alert_policy.yaml` and `--redact bystanders` produces a verified case package that passes `--verify` | ⬜ | Pending |
+| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ⬜ | Pending |
+
+### Validation & CI Plan
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked event-intelligence --version
+uv run --locked python -m event_intelligence --help
+uv run --locked pytest -v
+```
+
+### Exclusions (deferred)
+
+- **Video clip frame-by-frame redaction:** Re-encoding MP4 video clips frame-by-frame is deferred to keep packaging fast and deterministic across Windows/Linux codecs; snapshot redaction uses lossless/standard image writes and full clip provenance is tracked via SHA-256.
+- **Cryptographic asymmetric signing / KMS / Phase 12 productization (FastAPI, React, auth, RTSP, cloud):** Deferred per `AGENTS.md`.
+
+### Micro-Task Breakdown
+
+- [ ] 1. Define Phase 11t scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
+- [ ] 2. Add redaction constants, `RedactionConfig`, and `BoundingBox` in `cases/types.py`
+- [ ] 3. Add `PackagedArtifact` and `CaseManifest` dataclasses in `cases/types.py`
+- [ ] 4. Add `VerificationFinding` and `CaseVerificationReport` dataclasses in `cases/types.py`
+- [ ] 5. Implement `clamp_box` and `redact_image_regions` in `cases/redaction.py`
+- [ ] 6. Implement `lookup_snapshot_boxes` and `redact_snapshot_file` in `cases/redaction.py`
+- [ ] 7. Implement `generate_case_dossier_markdown` in `cases/report.py`
+- [ ] 8. Implement `compute_file_sha256` and `load_alert_report_from_json` in `cases/packager.py`
+- [ ] 9. Implement `build_case_package` in `cases/packager.py`
+- [ ] 10. Implement `verify_case_package` in `cases/verify.py`
+- [ ] 11. Add public API exports in `cases/__init__.py`
+- [ ] 12. Implement CLI `build_parser` and `main` in `cases/__main__.py`
+- [ ] 13. Register `cases` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py`
+- [ ] 14. Add unit tests for `RedactionConfig` and OpenCV `redact_image_regions` in `tests/test_cases.py`
+- [ ] 15. Add unit tests for `lookup_snapshot_boxes` and `redact_snapshot_file` in `tests/test_cases.py`
+- [ ] 16. Add unit tests for `build_case_package` and `load_alert_report_from_json` in `tests/test_cases.py`
+- [ ] 17. Add unit tests for `verify_case_package` (intact + tamper/missing detection) in `tests/test_cases.py`
+- [ ] 18. Add CLI integration tests in `tests/test_cases.py` and `tests/test_unified_cli.py`
+- [ ] 19. Run real E2E verification against `outputs/runs` with `--redact bystanders` and `--verify`
+- [ ] 20. Update `README.md` with `event-intelligence cases` usage and Phase 11t status
+- [ ] 21. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+
+
 
 
 
