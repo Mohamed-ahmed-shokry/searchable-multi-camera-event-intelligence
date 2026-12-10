@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -11,11 +12,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from event_intelligence.alerts import (
+    AlertEvaluationReport,
+    AlertRecord,
+    write_alert_artifacts,
+)
 from event_intelligence.cases import (
     BoundingBox,
     RedactionConfig,
+    build_case_package,
     clamp_box,
     compute_file_sha256,
+    load_alert_report_from_json,
     lookup_snapshot_boxes,
     redact_image_regions,
     redact_snapshot_file,
@@ -219,3 +227,90 @@ class TestSnapshotBoxLookupAndFileRedaction(unittest.TestCase):
             self.assertTrue(dst_path.is_file())
             self.assertEqual(compute_file_sha256(snap_path), orig_hash)
             self.assertNotEqual(compute_file_sha256(dst_path), orig_hash)
+
+
+class TestCasePackagingAndJsonRoundtrip(unittest.TestCase):
+    """Tests for build_case_package and alerts.json round-trip loading."""
+
+    def test_build_case_package_with_bystander_redaction_and_severity_filter(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run_01"
+            _, snap_path, clip_path = _create_case_test_run(run_dir)
+            report = AlertEvaluationReport(
+                policy_id="pol_01",
+                policy_name="Test Policy",
+                roots=(root.as_posix(),),
+                scanned_runs=1,
+                alerts=(
+                    AlertRecord(
+                        alert_id="alrt_0001",
+                        rule_id="r_dwell",
+                        rule_name="High Dwell",
+                        rule_kind="event",
+                        severity="high",
+                        run_id="run_01",
+                        run_dir=run_dir.as_posix(),
+                        camera_id="cam_a",
+                        zone_id="entrance",
+                        track_id=1,
+                        start_time=1.0,
+                        end_time=6.0,
+                        hit_count=1,
+                        summary="Track 1 dwelled 5s in entrance.",
+                        source_ids=("evt_0001",),
+                        evidence_snapshots=(snap_path.as_posix(),),
+                        evidence_clips=(clip_path.as_posix(),),
+                    ),
+                    AlertRecord(
+                        alert_id="alrt_0002",
+                        rule_id="r_info",
+                        rule_name="Low Info",
+                        rule_kind="event",
+                        severity="info",
+                        run_id="run_01",
+                        run_dir=run_dir.as_posix(),
+                        camera_id="cam_a",
+                        zone_id="entrance",
+                        track_id=2,
+                        start_time=2.0,
+                        end_time=3.0,
+                        hit_count=1,
+                        summary="Informational event.",
+                    ),
+                ),
+            )
+
+            alerts_out = root / "alerts_out"
+            artifacts = write_alert_artifacts(report, alerts_out)
+            loaded = load_alert_report_from_json(artifacts["json"])
+            self.assertEqual(loaded.total_alerts, 2)
+            self.assertEqual(loaded.alerts[0].alert_id, "alrt_0001")
+
+            case_dir = root / "case_01"
+            manifest = build_case_package(
+                loaded,
+                case_dir,
+                case_id="case_01",
+                title="Entrance Dwell Investigation",
+                min_severity="high",
+                redaction=RedactionConfig(mode="bystanders", method="pixelate"),
+            )
+            self.assertEqual(manifest.alert_count, 1)
+            self.assertEqual(manifest.redacted_snapshot_count, 1)
+            self.assertTrue((case_dir / "case_manifest.json").is_file())
+            self.assertTrue((case_dir / "case_dossier.md").is_file())
+            self.assertTrue((case_dir / "alerts.csv").is_file())
+
+            dossier = (case_dir / "case_dossier.md").read_text(encoding="utf-8")
+            self.assertIn("Entrance Dwell Investigation", dossier)
+            self.assertIn("[snapshot [redacted]]", dossier)
+            self.assertIn("[clip]", dossier)
+
+            raw_manifest = json.loads(
+                (case_dir / "case_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(raw_manifest["schema_version"], 1)
+            self.assertEqual(len(raw_manifest["artifacts"]), 4)
