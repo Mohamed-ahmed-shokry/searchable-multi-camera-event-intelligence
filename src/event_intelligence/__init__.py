@@ -18,6 +18,7 @@ runnable package:
 - batch: manifest-driven multi-run batch orchestration with regression gates and trends
 - catalog: multi-run catalog indexing, federated search, and evidence integrity audit
 - alerts: declarative YAML alert policy evaluation, cooldown coalescing, and triage reports
+- cases: forensic alert case packaging, OpenCV visual privacy redaction, and SHA-256 verification
 - pipeline: single-command end-to-end CV pipeline runner
 - search: structured SQLite query and forensics CLI
 """
