@@ -14,6 +14,7 @@ from event_intelligence.retention import (
     RetentionPolicy,
     RetentionRule,
     discover_managed_artifacts,
+    evaluate_retention_policy,
     load_retention_policy,
     validate_retention_policy,
 )
@@ -162,3 +163,112 @@ class TestManagedArtifactDiscovery(unittest.TestCase):
             self.assertEqual(by_id["batch_01"].kind, "batch")
             self.assertTrue(by_id["case_ok"].verified_case)
             self.assertFalse(by_id["case_tampered"].verified_case)
+
+
+class TestRetentionEngineEvaluationAndPruning(unittest.TestCase):
+    """Tests for age, keep_latest, size quota, legal holds, and dry-run vs apply."""
+
+    def test_age_keep_latest_legal_hold_and_apply_delete(self) -> None:
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 3 runs: newest kept by keep_latest=1, old held by .legal_hold, old prunable
+            r_new = _make_run_dir(
+                root / "runs" / "run_new", modified_at=now - timedelta(days=40)
+            )
+            r_hold = _make_run_dir(
+                root / "runs" / "run_hold",
+                modified_at=now - timedelta(days=50),
+                legal_hold=True,
+            )
+            r_old = _make_run_dir(
+                root / "runs" / "run_old", modified_at=now - timedelta(days=45)
+            )
+            # 2 cases: verified old case protected by protect_verified_cases=True, tampered old case pruned
+            c_ok = _make_case_dir(
+                root / "cases" / "case_verified",
+                modified_at=now - timedelta(days=400),
+                tamper=False,
+            )
+            c_bad = _make_case_dir(
+                root / "cases" / "case_tampered",
+                modified_at=now - timedelta(days=400),
+                tamper=True,
+            )
+
+            policy = RetentionPolicy(
+                policy_id="test_age",
+                name="Test Age Policy",
+                rules=(
+                    RetentionRule(kind="run", max_age_days=30, keep_latest=1),
+                    RetentionRule(
+                        kind="case",
+                        max_age_days=30,
+                        keep_latest=0,
+                        protect_verified_cases=True,
+                    ),
+                ),
+            )
+
+            # Dry-run: nothing deleted
+            dry = evaluate_retention_policy(policy, [root], dry_run=True, now=now)
+            self.assertTrue(dry.dry_run)
+            self.assertEqual(dry.deleted_count, 0)
+            by_id = {d.artifact_id: d for d in dry.decisions}
+            self.assertEqual(by_id["run_new"].decision, "keep")
+            self.assertEqual(by_id["run_hold"].decision, "hold")
+            self.assertEqual(by_id["run_old"].decision, "prune")
+            self.assertEqual(by_id["case_verified"].decision, "hold")
+            self.assertIn("verified_forensic_case", by_id["case_verified"].reasons)
+            self.assertEqual(by_id["case_tampered"].decision, "prune")
+            self.assertTrue(r_old.exists())
+            self.assertTrue(c_bad.exists())
+
+            # Apply: deletes ONLY run_old and case_tampered
+            applied = evaluate_retention_policy(
+                policy, [root], dry_run=False, apply_delete=True, now=now
+            )
+            self.assertFalse(applied.dry_run)
+            self.assertEqual(applied.deleted_count, 2)
+            self.assertGreater(applied.reclaimed_bytes, 0)
+            self.assertTrue(r_new.exists())
+            self.assertTrue(r_hold.exists())
+            self.assertTrue(c_ok.exists())
+            self.assertFalse(r_old.exists())
+            self.assertFalse(c_bad.exists())
+
+    def test_max_total_mb_quota_prunes_oldest_unprotected_runs(self) -> None:
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Three 600 KB runs (total ~1.72 MB), all young (age <= 3 days)
+            _make_run_dir(
+                root / "runs" / "r1_newest",
+                modified_at=now - timedelta(days=1),
+                payload_bytes=600_000,
+            )
+            _make_run_dir(
+                root / "runs" / "r2_mid",
+                modified_at=now - timedelta(days=2),
+                payload_bytes=600_000,
+            )
+            _make_run_dir(
+                root / "runs" / "r3_oldest",
+                modified_at=now - timedelta(days=3),
+                payload_bytes=600_000,
+            )
+            policy = RetentionPolicy(
+                policy_id="test_quota",
+                name="Quota Policy",
+                rules=(
+                    RetentionRule(
+                        kind="run", max_age_days=30, keep_latest=1, max_total_mb=1.2
+                    ),
+                ),
+            )
+            rep = evaluate_retention_policy(policy, [root], dry_run=True, now=now)
+            by_id = {d.artifact_id: d for d in rep.decisions}
+            self.assertEqual(by_id["r1_newest"].decision, "keep")
+            self.assertEqual(by_id["r2_mid"].decision, "keep")
+            self.assertEqual(by_id["r3_oldest"].decision, "prune")
+            self.assertIn("exceeds_max_total_mb", by_id["r3_oldest"].reasons)
