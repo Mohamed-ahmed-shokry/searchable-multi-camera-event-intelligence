@@ -119,3 +119,131 @@ class RetentionPolicy:
             description=str(data.get("description", "")).strip(),
             rules=tuple(RetentionRule.from_dict(item) for item in raw_rules),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ManagedArtifact:
+    """Single discovered run, batch, or forensic case directory under retention governance."""
+
+    artifact_id: str
+    kind: str
+    path: str
+    size_bytes: int
+    modified_at: str
+    age_days: float
+    has_legal_hold: bool = False
+    verified_case: bool | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize managed artifact metadata to a JSON-compatible dictionary."""
+        return {
+            "artifact_id": self.artifact_id,
+            "kind": self.kind,
+            "path": self.path,
+            "size_bytes": self.size_bytes,
+            "modified_at": self.modified_at,
+            "age_days": round(self.age_days, 4),
+            "has_legal_hold": self.has_legal_hold,
+            "verified_case": self.verified_case,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionDecision:
+    """Retention evaluation outcome for a single managed artifact directory."""
+
+    artifact_id: str
+    kind: str
+    path: str
+    decision: str
+    reasons: tuple[str, ...]
+    size_bytes: int
+    age_days: float
+    deleted: bool = False
+    error: str = ""
+
+    def __post_init__(self) -> None:
+        if self.decision not in VALID_RETENTION_DECISIONS:
+            raise ValueError(
+                f"decision must be one of {sorted(VALID_RETENTION_DECISIONS)}, "
+                f"got {self.decision!r}"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize retention decision to a JSON-compatible dictionary."""
+        return {
+            "artifact_id": self.artifact_id,
+            "kind": self.kind,
+            "path": self.path,
+            "decision": self.decision,
+            "reasons": list(self.reasons),
+            "size_bytes": self.size_bytes,
+            "age_days": round(self.age_days, 4),
+            "deleted": self.deleted,
+            "error": self.error,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionReport:
+    """Complete result of evaluating (and optionally applying) a RetentionPolicy."""
+
+    policy_id: str
+    policy_name: str
+    dry_run: bool
+    evaluated_at: str
+    roots: tuple[str, ...]
+    decisions: tuple[RetentionDecision, ...] = ()
+
+    @property
+    def total_scanned(self) -> int:
+        """Total number of managed artifacts evaluated."""
+        return len(self.decisions)
+
+    @property
+    def kept_count(self) -> int:
+        """Number of artifacts kept."""
+        return sum(1 for d in self.decisions if d.decision == "keep")
+
+    @property
+    def held_count(self) -> int:
+        """Number of artifacts protected under legal hold."""
+        return sum(1 for d in self.decisions if d.decision == "hold")
+
+    @property
+    def prune_candidate_count(self) -> int:
+        """Number of artifacts marked for pruning."""
+        return sum(1 for d in self.decisions if d.decision == "prune")
+
+    @property
+    def deleted_count(self) -> int:
+        """Number of artifacts actually deleted."""
+        return sum(1 for d in self.decisions if d.deleted)
+
+    @property
+    def reclaimable_bytes(self) -> int:
+        """Total bytes across all prune-candidate artifacts."""
+        return sum(d.size_bytes for d in self.decisions if d.decision == "prune")
+
+    @property
+    def reclaimed_bytes(self) -> int:
+        """Total bytes actually freed by deletions."""
+        return sum(d.size_bytes for d in self.decisions if d.deleted)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize retention report to a JSON-compatible dictionary."""
+        return {
+            "policy_id": self.policy_id,
+            "policy_name": self.policy_name,
+            "dry_run": self.dry_run,
+            "evaluated_at": self.evaluated_at,
+            "roots": list(self.roots),
+            "total_scanned": self.total_scanned,
+            "kept_count": self.kept_count,
+            "held_count": self.held_count,
+            "prune_candidate_count": self.prune_candidate_count,
+            "deleted_count": self.deleted_count,
+            "reclaimable_bytes": self.reclaimable_bytes,
+            "reclaimed_bytes": self.reclaimed_bytes,
+            "decisions": [d.to_dict() for d in self.decisions],
+        }
