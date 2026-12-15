@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import json
 import os
 import tempfile
 import unittest
@@ -11,12 +13,15 @@ from pathlib import Path
 from event_intelligence.alerts import AlertEvaluationReport
 from event_intelligence.cases import build_case_package
 from event_intelligence.retention import (
+    RETENTION_CSV_COLUMNS,
     RetentionPolicy,
     RetentionRule,
     discover_managed_artifacts,
     evaluate_retention_policy,
+    generate_retention_markdown,
     load_retention_policy,
     validate_retention_policy,
+    write_retention_artifacts,
 )
 
 
@@ -272,3 +277,40 @@ class TestRetentionEngineEvaluationAndPruning(unittest.TestCase):
             self.assertEqual(by_id["r2_mid"].decision, "keep")
             self.assertEqual(by_id["r3_oldest"].decision, "prune")
             self.assertIn("exceeds_max_total_mb", by_id["r3_oldest"].reasons)
+
+
+class TestRetentionReportAndArtifactExport(unittest.TestCase):
+    """Tests for Markdown audit rendering and JSON/CSV/MD artifact export."""
+
+    def test_write_retention_artifacts_json_csv_markdown(self) -> None:
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_run_dir(root / "runs" / "r_new", modified_at=now - timedelta(days=1))
+            _make_run_dir(root / "runs" / "r_old", modified_at=now - timedelta(days=60))
+            policy = RetentionPolicy(
+                policy_id="rep_pol",
+                name="Report Policy",
+                rules=(RetentionRule(kind="run", max_age_days=30, keep_latest=1),),
+            )
+            report = evaluate_retention_policy(policy, [root], dry_run=True, now=now)
+            out = write_retention_artifacts(report, root / "audit_out")
+
+            self.assertTrue(out["json"].is_file())
+            self.assertTrue(out["csv"].is_file())
+            self.assertTrue(out["markdown"].is_file())
+
+            payload = json.loads(out["json"].read_text(encoding="utf-8"))
+            self.assertEqual(payload["policy_id"], "rep_pol")
+            self.assertEqual(payload["prune_candidate_count"], 1)
+
+            with out["csv"].open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(tuple(reader.fieldnames or ()), RETENTION_CSV_COLUMNS)
+                rows = list(reader)
+            self.assertEqual(len(rows), 2)
+
+            md = generate_retention_markdown(report)
+            self.assertIn("Report Policy", md)
+            self.assertIn("DRY-RUN", md)
+            self.assertIn("r_old", md)
