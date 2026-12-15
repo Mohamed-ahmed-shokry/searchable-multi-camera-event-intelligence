@@ -44,6 +44,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.cases.__main__",
         "Package forensic alert cases with visual redaction and SHA-256 verification.",
     ),
+    "retention": (
+        "event_intelligence.retention.__main__",
+        "Evaluate YAML retention policies, enforce legal holds, and prune old artifacts.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
