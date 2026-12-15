@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from event_intelligence.__main__ import main as cli_main
 from event_intelligence.alerts import AlertEvaluationReport
 from event_intelligence.cases import build_case_package
 from event_intelligence.retention import (
@@ -314,3 +317,88 @@ class TestRetentionReportAndArtifactExport(unittest.TestCase):
             self.assertIn("Report Policy", md)
             self.assertIn("DRY-RUN", md)
             self.assertIn("r_old", md)
+
+
+class TestRetentionCliIntegration(unittest.TestCase):
+    """CLI integration tests for ``event-intelligence retention``."""
+
+    def test_cli_validate_dry_run_fail_gate_and_apply(self) -> None:
+        now = datetime.now(UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy_path = root / "ret.yaml"
+            policy_path.write_text(
+                "policy_id: cli_ret\n"
+                "name: CLI Retention\n"
+                "rules:\n"
+                "  - kind: run\n"
+                "    max_age_days: 7\n"
+                "    keep_latest: 1\n",
+                encoding="utf-8",
+            )
+            buf_val = io.StringIO()
+            with redirect_stdout(buf_val):
+                rc_val = cli_main(
+                    [
+                        "retention",
+                        "--policy",
+                        str(policy_path),
+                        "--validate-only",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_val, 0)
+            self.assertTrue(json.loads(buf_val.getvalue())["valid"])
+
+            runs_root = root / "runs"
+            r_new = _make_run_dir(
+                runs_root / "run_new", modified_at=now - timedelta(days=1)
+            )
+            r_old = _make_run_dir(
+                runs_root / "run_old", modified_at=now - timedelta(days=30)
+            )
+
+            # Dry-run with --fail-on-prunable -> exit 2, nothing deleted
+            buf_dry = io.StringIO()
+            with redirect_stdout(buf_dry):
+                rc_dry = cli_main(
+                    [
+                        "retention",
+                        "--policy",
+                        str(policy_path),
+                        "--roots",
+                        str(runs_root),
+                        "--fail-on-prunable",
+                        "--output-dir",
+                        str(root / "audit"),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_dry, 2)
+            dry_payload = json.loads(buf_dry.getvalue())
+            self.assertTrue(dry_payload["dry_run"])
+            self.assertEqual(dry_payload["prune_candidate_count"], 1)
+            self.assertEqual(dry_payload["deleted_count"], 0)
+            self.assertTrue(r_old.exists())
+            self.assertTrue((root / "audit" / "retention_audit.json").is_file())
+
+            # --apply -> deletes run_old, keeps run_new
+            buf_app = io.StringIO()
+            with redirect_stdout(buf_app):
+                rc_app = cli_main(
+                    [
+                        "retention",
+                        "--policy",
+                        str(policy_path),
+                        "--roots",
+                        str(runs_root),
+                        "--apply",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_app, 0)
+            app_payload = json.loads(buf_app.getvalue())
+            self.assertFalse(app_payload["dry_run"])
+            self.assertEqual(app_payload["deleted_count"], 1)
+            self.assertTrue(r_new.exists())
+            self.assertFalse(r_old.exists())
