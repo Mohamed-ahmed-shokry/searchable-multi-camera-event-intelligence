@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from event_intelligence.alerts import AlertEvaluationReport
+from event_intelligence.cases import build_case_package
 from event_intelligence.retention import (
     RetentionPolicy,
     RetentionRule,
+    discover_managed_artifacts,
     load_retention_policy,
     validate_retention_policy,
 )
@@ -59,3 +64,101 @@ class TestRetentionPolicyLoadingAndValidation(unittest.TestCase):
             bad_yaml.write_text("- not-a-mapping\n", encoding="utf-8")
             with self.assertRaises(TypeError):
                 load_retention_policy(bad_yaml)
+
+
+def _set_mtime(path: Path, dt: datetime) -> None:
+    ts = dt.timestamp()
+    os.utime(path, (ts, ts))
+
+
+def _make_run_dir(
+    path: Path,
+    *,
+    modified_at: datetime,
+    payload_bytes: int = 1024,
+    legal_hold: bool = False,
+    with_nested_cam: bool = False,
+) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    db_file = path / "intelligence.db"
+    db_file.write_bytes(b"x" * payload_bytes)
+    _set_mtime(db_file, modified_at)
+    if with_nested_cam:
+        cam_dir = path / "cameras" / "cam_a"
+        cam_dir.mkdir(parents=True, exist_ok=True)
+        (cam_dir / "intelligence.db").write_bytes(b"child")
+    if legal_hold:
+        (path / ".legal_hold").write_text("hold\n", encoding="utf-8")
+    return path
+
+
+def _make_batch_dir(path: Path, *, modified_at: datetime) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    marker = path / "batch_report.json"
+    marker.write_text('{"batch_id": "b1"}\n', encoding="utf-8")
+    _set_mtime(marker, modified_at)
+    # Nested run inside batch should NOT be double-counted as a standalone run
+    nested = path / "runs" / "job_1"
+    nested.mkdir(parents=True, exist_ok=True)
+    (nested / "intelligence.db").write_bytes(b"nested")
+    return path
+
+
+def _make_case_dir(
+    path: Path,
+    *,
+    modified_at: datetime,
+    tamper: bool = False,
+) -> Path:
+    report = AlertEvaluationReport(
+        policy_id="p1",
+        policy_name="P1",
+        roots=(),
+        scanned_runs=0,
+    )
+    build_case_package(report, path, case_id=path.name)
+    if tamper:
+        (path / "case_dossier.md").write_text("tampered\n", encoding="utf-8")
+    _set_mtime(path / "case_manifest.json", modified_at)
+    return path
+
+
+class TestManagedArtifactDiscovery(unittest.TestCase):
+    """Tests for discover_managed_artifacts across runs, batches, and cases."""
+
+    def test_discovers_all_kinds_without_double_counting_nested_dirs(self) -> None:
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_run_dir(
+                root / "runs" / "run_01",
+                modified_at=now - timedelta(days=5),
+                legal_hold=True,
+                with_nested_cam=True,
+            )
+            _make_batch_dir(
+                root / "batches" / "batch_01",
+                modified_at=now - timedelta(days=10),
+            )
+            _make_case_dir(
+                root / "cases" / "case_ok",
+                modified_at=now - timedelta(days=2),
+                tamper=False,
+            )
+            _make_case_dir(
+                root / "cases" / "case_tampered",
+                modified_at=now - timedelta(days=20),
+                tamper=True,
+            )
+
+            found = discover_managed_artifacts([root], now=now)
+            by_id = {a.artifact_id: a for a in found}
+            self.assertEqual(
+                set(by_id.keys()), {"run_01", "batch_01", "case_ok", "case_tampered"}
+            )
+            self.assertEqual(by_id["run_01"].kind, "run")
+            self.assertTrue(by_id["run_01"].has_legal_hold)
+            self.assertAlmostEqual(by_id["run_01"].age_days, 5.0, places=2)
+            self.assertEqual(by_id["batch_01"].kind, "batch")
+            self.assertTrue(by_id["case_ok"].verified_case)
+            self.assertFalse(by_id["case_tampered"].verified_case)
