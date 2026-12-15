@@ -3427,7 +3427,7 @@ uv run --locked pytest -v
 
 ---
 
-## Active Phase: 11u — Retention Governance & Artifact Lifecycle Pruning (2026-12-15)
+## Completed Phase: 11u — Retention Governance & Artifact Lifecycle Pruning (2026-12-15)
 
 ### Objective
 
@@ -3462,13 +3462,13 @@ as a CI governance gate).
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| 1 | `load_retention_policy()` and `validate_retention_policy()` parse and validate YAML retention policies for `run`, `batch`, and `case` kinds, rejecting duplicate kinds and invalid thresholds | ⬜ | Pending |
-| 2 | `discover_managed_artifacts()` accurately classifies `run`, `batch`, and `case` directories without double-counting nested subdirs, detects `.legal_hold` markers, and verifies `case_manifest.json` integrity | ⬜ | Pending |
-| 3 | `evaluate_retention_policy()` deterministically enforces `keep_latest`, `max_age_days`, `max_total_mb`, `.legal_hold`, and `protect_verified_cases`, never deleting in dry-run mode and safely removing only `prune` dirs when `apply_delete=True` | ⬜ | Pending |
-| 4 | `generate_retention_markdown()` and `write_retention_artifacts()` export `retention_audit.json`, `retention_decisions.csv`, and `retention_report.md` with accurate reclaimable/reclaimed totals | ⬜ | Pending |
-| 5 | `event-intelligence retention` (and `python -m event_intelligence.retention`) supports `--policy`, `--roots`, `--validate-only`, `--apply`, `--fail-on-prunable` (exit `2`), `--output-dir`, and `--json` | ⬜ | Pending |
-| 6 | Real E2E dry-run execution against `outputs/runs`, `outputs/batches`, and `outputs/cases` with `configs/retention_policy.yaml` protects verified forensic cases and writes complete audit artifacts | ⬜ | Pending |
-| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ⬜ | Pending |
+| 1 | `load_retention_policy()` and `validate_retention_policy()` parse and validate YAML retention policies for `run`, `batch`, and `case` kinds, rejecting duplicate kinds and invalid thresholds | ✅ | `6f6aee9`, `a83dd98`, `bb64bc7`, `ccabfc2` |
+| 2 | `discover_managed_artifacts()` accurately classifies `run`, `batch`, and `case` directories without double-counting nested subdirs, detects `.legal_hold` markers, and verifies `case_manifest.json` integrity | ✅ | `1ca6e7f`, `499a694` |
+| 3 | `evaluate_retention_policy()` deterministically enforces `keep_latest`, `max_age_days`, `max_total_mb`, `.legal_hold`, and `protect_verified_cases`, never deleting in dry-run mode and safely removing only `prune` dirs when `apply_delete=True` | ✅ | `b8e4914`, `38d6e79` |
+| 4 | `generate_retention_markdown()` and `write_retention_artifacts()` export `retention_audit.json`, `retention_decisions.csv`, and `retention_report.md` with accurate reclaimable/reclaimed totals | ✅ | `6404e6a`, `8d6d204` |
+| 5 | `event-intelligence retention` (and `python -m event_intelligence.retention`) supports `--policy`, `--roots`, `--validate-only`, `--apply`, `--fail-on-prunable` (exit `2`), `--output-dir`, and `--json` | ✅ | `c42a0f8`, `644f14a`, `b907305`, `5b12747` |
+| 6 | Real E2E dry-run execution against `outputs/runs`, `outputs/batches`, and `outputs/cases` with `configs/retention_policy.yaml` protects verified forensic cases and writes complete audit artifacts | ✅ | Verified on real `outputs/`: `14` artifacts scanned (`10` runs, `2` batches, `2` cases), `10` kept, `2` held (`phase11t_verify_medium` & `phase11t_verify` as `verified_forensic_case`), `2` prunable (`69.10 MB`), `0` deleted; `--fail-on-prunable` exited `2` |
+| 7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | ✅ | `324 passed, 69 subtests passed`, `ruff check` & `format` clean (`163` files), remote Windows + Ubuntu matrix CI verified green on `HEAD` |
 
 ### Validation & CI Plan
 
@@ -3488,25 +3488,46 @@ uv run --locked pytest -v
 
 ### Micro-Task Breakdown
 
-- [ ] 1. Define Phase 11u scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
-- [ ] 2. Add artifact kind constants, `RetentionRule`, and `RetentionPolicy` in `retention/types.py`
-- [ ] 3. Add `ManagedArtifact`, `RetentionDecision`, and `RetentionReport` in `retention/types.py`
-- [ ] 4. Implement `load_retention_policy` and `validate_retention_policy` in `retention/policy.py`
-- [ ] 5. Implement `compute_directory_size_bytes` and `discover_managed_artifacts` in `retention/discovery.py`
-- [ ] 6. Implement `evaluate_retention_policy` in `retention/engine.py`
-- [ ] 7. Implement `generate_retention_markdown` and `write_retention_artifacts` in `retention/report.py`
-- [ ] 8. Expose public API in `retention/__init__.py`
-- [ ] 9. Implement CLI `build_parser` and `main` in `retention/__main__.py`
-- [ ] 10. Add default declarative `configs/retention_policy.yaml`
-- [ ] 11. Register `retention` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py`
-- [ ] 12. Add unit tests for policy loading and validation in `tests/test_retention.py`
-- [ ] 13. Add unit tests for artifact discovery and legal holds in `tests/test_retention.py`
-- [ ] 14. Add unit tests for retention engine (age, keep_latest, quota, dry-run vs apply) in `tests/test_retention.py`
-- [ ] 15. Add unit tests for audit report rendering and JSON/CSV/MD export in `tests/test_retention.py`
-- [ ] 16. Add CLI integration tests in `tests/test_retention.py` and `tests/test_unified_cli.py`
-- [ ] 17. Run real E2E dry-run verification against `outputs/runs`, `outputs/batches`, and `outputs/cases`
-- [ ] 18. Update `README.md` with `event-intelligence retention` usage and Phase 11u status
-- [ ] 19. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+- [x] 1. Define Phase 11u scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md` (`91eb6f0`)
+- [x] 2. Add artifact kind constants, `RetentionRule`, and `RetentionPolicy` in `retention/types.py` (`6f6aee9`)
+- [x] 3. Add `ManagedArtifact`, `RetentionDecision`, and `RetentionReport` in `retention/types.py` (`6828171`)
+- [x] 4. Implement `load_retention_policy` and `validate_retention_policy` in `retention/policy.py` (`a83dd98`)
+- [x] 5. Implement `compute_directory_size_bytes` and `discover_managed_artifacts` in `retention/discovery.py` (`1ca6e7f`)
+- [x] 6. Implement `evaluate_retention_policy` in `retention/engine.py` (`b8e4914`)
+- [x] 7. Implement `generate_retention_markdown` and `write_retention_artifacts` in `retention/report.py` (`6404e6a`)
+- [x] 8. Expose public API in `retention/__init__.py` (`39cdfe0`)
+- [x] 9. Implement CLI `build_parser` and `main` in `retention/__main__.py` (`c42a0f8`)
+- [x] 10. Add default declarative `configs/retention_policy.yaml` (`bb64bc7`)
+- [x] 11. Register `retention` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py` (`644f14a`, `fc71db9`)
+- [x] 12. Add unit tests for policy loading and validation in `tests/test_retention.py` (`ccabfc2`)
+- [x] 13. Add unit tests for artifact discovery and legal holds in `tests/test_retention.py` (`499a694`)
+- [x] 14. Add unit tests for retention engine (age, keep_latest, quota, dry-run vs apply) in `tests/test_retention.py` (`38d6e79`)
+- [x] 15. Add unit tests for audit report rendering and JSON/CSV/MD export in `tests/test_retention.py` (`8d6d204`)
+- [x] 16. Add CLI integration tests in `tests/test_retention.py` and `tests/test_unified_cli.py` (`b907305`, `5b12747`)
+- [x] 17. Run real E2E dry-run verification against `outputs/runs`, `outputs/batches`, and `outputs/cases`
+- [x] 18. Update `README.md` with `event-intelligence retention` usage and Phase 11u status (`7c01acc`)
+- [x] 19. Update `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+
+### Decision Log (Phase 11u)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Base branch for Phase 11u | (a) Local `main` (at Phase 11g); (b) `origin/phase/11s-declarative-alert-policies` (latest merged tip containing Phase 11t PR #29) | **(b) `origin/phase/11s-declarative-alert-policies`** — continues the stacked PR chain so `retention` directly integrates with Phase 11t's `verify_case_package()` for automatic forensic legal holds. |
+| Safe default execution mode | (a) Delete by default with `--dry-run` opt-in; (b) Dry-run by default with explicit `--apply` opt-in | **(b) Dry-run by default (`--apply` to delete)** — prevents accidental data loss during routine governance audits and aligns with AGENTS.md Rule 5 ("Never delete silently"). |
+| Nested artifact directory handling | (a) Walk into `batch/` and `run/cameras/` subdirs; (b) Stop recursion once a directory is classified as `case`, `batch`, or `run` | **(b) Non-descending classification** — guarantees batch-owned sub-runs and multi-camera `cameras/<id>/` subdirs are governed atomically with their parent without double-counting or partial deletion. |
+| Legal hold protection for forensic cases | (a) Require manual `.legal_hold` file on every case; (b) Automatically protect SHA-256-verified cases when `protect_verified_cases: true` | **(b) Automatic verified-case protection + `.legal_hold` marker** — protects intact chain-of-custody bundles by default while still allowing broken/tampered or explicitly opted-out cases to be pruned. |
+
+### CI & Validation Log (Phase 11u)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`163` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `163 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `retention` subcommand |
+| `uv run --locked pytest -q` | ✅ `324 passed, 69 subtests passed` | full test suite (`8` new tests in `tests/test_retention.py` + `retention` checks in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence retention --policy configs/retention_policy.yaml --roots outputs/runs outputs/batches outputs/cases --output-dir outputs/retention/phase11u_verify` | ✅ exit 0 | `14` scanned (`10` keep, `2` hold, `2` prune, `0` deleted, `69.10 MB` reclaimable); exported JSON, CSV, Markdown |
+| `uv run --locked event-intelligence retention --policy configs/retention_policy.yaml --roots outputs/runs outputs/batches outputs/cases --fail-on-prunable` | ✅ exit `2` | deterministic governance CI gate verified on real outputs |
 
 
 
