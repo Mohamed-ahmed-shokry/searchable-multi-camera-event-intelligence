@@ -1,0 +1,28 @@
+policy_id: default_cv_retention
+name: Default CV Artifact Retention Policy
+description: >
+  Balanced retention governance for offline single-/multi-camera pipeline runs,
+  batch sweeps, and forensic alert case packages. Verified forensic cases and
+  directories containing a .legal_hold marker are automatically exempted.
+
+rules:
+  - kind: run
+    max_age_days: 30
+    keep_latest: 5
+    max_total_mb: 2048
+    hold_marker_filename: .legal_hold
+    enabled: true
+
+  - kind: batch
+    max_age_days: 60
+    keep_latest: 3
+    max_total_mb: 4096
+    hold_marker_filename: .legal_hold
+    enabled: true
+
+  - kind: case
+    max_age_days: 365
+    keep_latest: 10
+    protect_verified_cases: true
+    hold_marker_filename: .legal_hold
+    enabled: true
