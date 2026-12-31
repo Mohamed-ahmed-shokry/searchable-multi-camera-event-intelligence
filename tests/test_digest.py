@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 
 from event_intelligence.digest import (
     DigestAlertSummary,
@@ -11,7 +15,44 @@ from event_intelligence.digest import (
     DigestCatalogSummary,
     DigestRetentionSummary,
     ExecutiveDigest,
+    summarize_alerts,
+    summarize_catalog,
 )
+from event_intelligence.storage.search_events import SCHEMA_DDL
+
+
+def _create_sample_run(run_dir: Path, *, event_type: str = "dwell_time_event") -> Path:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    db_path = run_dir / "intelligence.db"
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        conn.executescript(SCHEMA_DDL)
+        conn.execute(
+            "INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("cam_a", "a.mp4", 10.0, 640, 480, 100, ""),
+        )
+        conn.execute(
+            "INSERT INTO events "
+            "(event_id, camera_id, event_type, track_id, zone_id, "
+            "start_time, end_time, duration_seconds, "
+            "snapshot_path, crop_path, video_clip_path, storyboard_path) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "evt_1",
+                "cam_a",
+                event_type,
+                1,
+                "lobby",
+                0.0,
+                12.0,
+                12.0,
+                "",
+                "",
+                "",
+                "",
+            ),
+        )
+        conn.commit()
+    return run_dir
 
 
 class TestDigestDomainModels(unittest.TestCase):
@@ -95,6 +136,45 @@ class TestDigestDomainModels(unittest.TestCase):
         )
         self.assertTrue(digest_bad.has_issues)
         self.assertTrue(digest_bad.to_dict()["has_issues"])
+
+
+class TestDigestCatalogAndAlertsCollectors(unittest.TestCase):
+    """Tests for catalog and alert digest collectors against temporary SQLite runs."""
+
+    def test_summarize_catalog_and_alerts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_root = root / "runs"
+            _create_sample_run(runs_root / "run_alpha")
+
+            cat = summarize_catalog([runs_root])
+            self.assertEqual(cat.total_runs, 1)
+            self.assertEqual(cat.healthy_runs, 1)
+            self.assertEqual(cat.total_events, 1)
+
+            policy_path = root / "alert_policy.yaml"
+            policy_path.write_text(
+                "\n".join(
+                    [
+                        "policy_id: test_alerts",
+                        "name: Test Alerts",
+                        "rules:",
+                        "  - rule_id: r_dwell",
+                        "    name: Long Dwell",
+                        "    kind: event",
+                        "    severity: high",
+                        "    event_type: dwell_time_event",
+                        "    min_duration: 5.0",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            alerts = summarize_alerts(policy_path, [runs_root])
+            self.assertEqual(alerts.policy_id, "test_alerts")
+            self.assertEqual(alerts.total_alerts, 1)
+            self.assertEqual(alerts.severity_counts.get("high"), 1)
+            self.assertEqual(alerts.rule_counts.get("r_dwell"), 1)
+            self.assertEqual(len(alerts.top_alerts), 1)
 
 
 if __name__ == "__main__":
