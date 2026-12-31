@@ -154,19 +154,15 @@ class TestDigestCatalogAndAlertsCollectors(unittest.TestCase):
 
             policy_path = root / "alert_policy.yaml"
             policy_path.write_text(
-                "\n".join(
-                    [
-                        "policy_id: test_alerts",
-                        "name: Test Alerts",
-                        "rules:",
-                        "  - rule_id: r_dwell",
-                        "    name: Long Dwell",
-                        "    kind: event",
-                        "    severity: high",
-                        "    event_type: dwell_time_event",
-                        "    min_duration: 5.0",
-                    ]
-                ),
+                "policy_id: test_alerts\n"
+                "name: Test Alerts\n"
+                "rules:\n"
+                "  - rule_id: r_dwell\n"
+                "    name: Long Dwell\n"
+                "    kind: event\n"
+                "    severity: high\n"
+                "    event_type: dwell_time_event\n"
+                "    min_duration: 5.0\n",
                 encoding="utf-8",
             )
             alerts = summarize_alerts(policy_path, [runs_root])
