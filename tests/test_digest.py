@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
+
+from event_intelligence.__main__ import main as cli_main
 
 from event_intelligence.alerts import AlertEvaluationReport
 from event_intelligence.cases import build_case_package
@@ -337,6 +340,70 @@ class TestDigestReportRenderingAndExport(unittest.TestCase):
                 rows = list(reader)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["run_id"], "run_alpha")
+
+
+class TestDigestCliIntegration(unittest.TestCase):
+    """CLI integration tests for ``event-intelligence digest``."""
+
+    def test_cli_json_export_and_fail_on_issues_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_root = root / "runs"
+            _create_sample_run(runs_root / "run_ok")
+            out_dir = root / "digest_out"
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(
+                    [
+                        "digest",
+                        "--title",
+                        "CLI Digest",
+                        "--roots",
+                        str(runs_root),
+                        "--output-dir",
+                        str(out_dir),
+                        "--fail-on-issues",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["title"], "CLI Digest")
+            self.assertFalse(payload["has_issues"])
+            self.assertTrue((out_dir / "digest.json").is_file())
+            self.assertTrue((out_dir / "digest_runs.csv").is_file())
+            self.assertTrue((out_dir / "digest.md").is_file())
+
+            # Introduce a tampered case to trigger exit code 2
+            cases_root = root / "cases"
+            bad_case = cases_root / "bad_case"
+            build_case_package(
+                AlertEvaluationReport(
+                    policy_id="p1",
+                    policy_name="P1",
+                    roots=(str(runs_root),),
+                    scanned_runs=1,
+                ),
+                bad_case,
+                case_id="bad_case",
+            )
+            (bad_case / "alerts.csv").write_text("corrupted\n", encoding="utf-8")
+
+            buf_fail = io.StringIO()
+            with redirect_stdout(buf_fail):
+                rc_fail = cli_main(
+                    [
+                        "digest",
+                        "--roots",
+                        str(runs_root),
+                        "--cases-root",
+                        str(cases_root),
+                        "--fail-on-issues",
+                    ]
+                )
+            self.assertEqual(rc_fail, 2)
+            self.assertIn("cases: 0/1 verified", buf_fail.getvalue())
 
 
 if __name__ == "__main__":
