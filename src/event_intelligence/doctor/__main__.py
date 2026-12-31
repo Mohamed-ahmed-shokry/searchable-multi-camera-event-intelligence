@@ -84,7 +84,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(format_doctor_text(report))
         if artifacts:
-            print("")
+            print()
             for key, path in artifacts.items():
                 print(f"Wrote {key}: {path}")
 
