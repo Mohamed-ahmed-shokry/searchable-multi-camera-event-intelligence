@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from event_intelligence.alerts import (
@@ -19,6 +20,7 @@ from event_intelligence.digest.types import (
     DigestCasesSummary,
     DigestCatalogSummary,
     DigestRetentionSummary,
+    ExecutiveDigest,
 )
 from event_intelligence.retention import (
     evaluate_retention_policy,
@@ -163,4 +165,53 @@ def summarize_retention(
         prunable_count=report.prune_candidate_count,
         total_bytes=total_bytes,
         reclaimable_bytes=report.reclaimable_bytes,
+    )
+
+
+def build_executive_digest(
+    roots: Sequence[str | Path],
+    *,
+    title: str = "Event Intelligence Executive Digest",
+    alert_policy: str | Path | None = None,
+    min_severity: str | None = None,
+    cases_root: str | Path | None = None,
+    retention_policy: str | Path | None = None,
+    retention_roots: Sequence[str | Path] | None = None,
+    top_alerts: int = 10,
+    generated_at: str | None = None,
+) -> ExecutiveDigest:
+    """Assemble a unified cross-phase executive intelligence briefing."""
+    if not roots:
+        raise ValueError("roots must contain at least one directory")
+
+    timestamp = generated_at or datetime.now(UTC).isoformat(timespec="seconds")
+    catalog_summary = summarize_catalog(roots)
+
+    alert_summary: DigestAlertSummary | None = None
+    if alert_policy is not None:
+        alert_summary = summarize_alerts(
+            alert_policy,
+            roots,
+            min_severity=min_severity,
+            top_n=top_alerts,
+        )
+
+    cases_summary: DigestCasesSummary | None = None
+    if cases_root is not None:
+        cases_summary = summarize_cases(cases_root)
+
+    retention_summary: DigestRetentionSummary | None = None
+    if retention_policy is not None:
+        eff_retention_roots = (
+            list(retention_roots) if retention_roots is not None else list(roots)
+        )
+        retention_summary = summarize_retention(retention_policy, eff_retention_roots)
+
+    return ExecutiveDigest(
+        title=title.strip() or "Event Intelligence Executive Digest",
+        generated_at=timestamp,
+        catalog=catalog_summary,
+        alerts=alert_summary,
+        cases=cases_summary,
+        retention=retention_summary,
     )
