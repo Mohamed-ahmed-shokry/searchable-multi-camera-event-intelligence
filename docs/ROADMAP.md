@@ -3544,3 +3544,82 @@ uv run --locked pytest -v
 
 
 
+
+---
+
+## Current Phase: 11v — Executive Digest & Cross-Phase Intelligence Briefing (2026-12-31)
+
+### Objective
+
+Implement `event_intelligence.digest`, an offline cross-phase executive briefing generator that
+aggregates outputs from **catalog** (Phase 11r), **alerts** (Phase 11s), **cases** (Phase 11t),
+and **retention** (Phase 11u) into a single coherent intelligence digest (`digest.json`,
+`digest_runs.csv`, `digest.md`).
+
+Demonstrable end-to-end outcome: running
+`uv run --locked event-intelligence digest --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11v_verify`
+produces a unified, self-contained executive briefing summarizing run health, CV KPIs, catalog
+audit findings, triggered alert severities, verified forensic case chain-of-custody status, and
+retention storage governance — with optional `--fail-on-issues` CI gating (exit `2`).
+
+### Scope
+
+- `src/event_intelligence/digest/types.py`: frozen domain dataclasses (`DigestCatalogSummary`, `DigestAlertSummary`, `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, `ExecutiveDigest`).
+- `src/event_intelligence/digest/collector.py`: cross-phase collector reusing `catalog`, `alerts`, `cases`, and `retention` public APIs (`discover_case_dirs`, `summarize_catalog`, `summarize_alerts`, `summarize_cases`, `summarize_retention`, `build_executive_digest`).
+- `src/event_intelligence/digest/report.py`: Markdown executive briefing renderer (`generate_digest_markdown` with KPI table, optional alert/case/retention sections, Mermaid severity breakdown) and JSON/CSV/Markdown exporter (`write_digest_artifacts`).
+- `src/event_intelligence/digest/__init__.py` & `__main__.py`: public API exports and CLI (`--title`, `--roots`, `--alert-policy`, `--min-severity`, `--cases-root`, `--retention-policy`, `--retention-roots`, `--fail-on-issues`, `--output-dir`, `--json`).
+- Unified CLI registration (`digest` subcommand in `src/event_intelligence/__main__.py` and package docstring in `src/event_intelligence/__init__.py`).
+- Unit and CLI integration tests (`tests/test_digest.py`, `tests/test_unified_cli.py`).
+- Real E2E execution against `outputs/`, plus `README.md` and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| 1 | `DigestCatalogSummary`, `DigestAlertSummary`, `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` serialize deterministically to JSON-compatible dicts | ⬜ | pending |
+| 2 | `build_executive_digest()` aggregates catalog index + audit health, optional alert policy evaluation, optional forensic case SHA-256 verification, and optional dry-run retention governance | ⬜ | pending |
+| 3 | `generate_digest_markdown()` and `write_digest_artifacts()` export `digest.json`, `digest_runs.csv`, and `digest.md` with executive KPIs, Mermaid alert chart (when alerts exist), and case/retention tables | ⬜ | pending |
+| 4 | `event-intelligence digest` (and `python -m event_intelligence.digest`) supports `--title`, `--roots`, `--alert-policy`, `--min-severity`, `--cases-root`, `--retention-policy`, `--retention-roots`, `--fail-on-issues` (exit `2`), `--output-dir`, and `--json` | ⬜ | pending |
+| 5 | Real E2E execution against `outputs/runs`, `outputs/batches`, and `outputs/cases` produces complete, accurate `digest.json`, `digest_runs.csv`, and `digest.md` | ⬜ | pending |
+| 6 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke tests, `pytest -v`) and remote GitHub Actions CI (`windows-latest` + `ubuntu-latest`) pass 100% | ⬜ | pending |
+
+### Validation & CI Plan
+
+- `uv sync --locked`
+- `uv run --locked ruff check .`
+- `uv run --locked ruff format --check .`
+- `uv run --locked event-intelligence --version`
+- `uv run --locked python -m event_intelligence --help`
+- `uv run --locked pytest -v`
+- Real E2E CLI run against `outputs/runs`, `outputs/batches`, and `outputs/cases`
+- Push branch `phase/11v-executive-digest` and verify remote CI passes on both `windows-latest` and `ubuntu-latest`
+
+### Exclusions
+
+- No web dashboard, REST API, database migration, email/Slack delivery, or scheduled daemon (deferred to Phase 12 productization).
+- No new third-party dependencies; strictly reuses Python stdlib and existing `event_intelligence` modules.
+- Retention is always evaluated in safe dry-run mode inside `digest` (never deletes artifacts).
+
+### Micro-Task Breakdown
+
+- [ ] 1. Define Phase 11v scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
+- [ ] 2. Add `DigestCatalogSummary` and `DigestAlertSummary` in `digest/types.py`
+- [ ] 3. Add `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` in `digest/types.py`
+- [ ] 4. Implement `summarize_catalog` and `summarize_alerts` in `digest/collector.py`
+- [ ] 5. Implement `discover_case_dirs`, `summarize_cases`, and `summarize_retention` in `digest/collector.py`
+- [ ] 6. Implement `build_executive_digest` in `digest/collector.py`
+- [ ] 7. Implement `generate_digest_markdown` in `digest/report.py`
+- [ ] 8. Implement `write_digest_artifacts` in `digest/report.py`
+- [ ] 9. Expose public API in `digest/__init__.py`
+- [ ] 10. Implement CLI `build_parser` and `main` in `digest/__main__.py`
+- [ ] 11. Register `digest` subcommand in `src/event_intelligence/__main__.py`
+- [ ] 12. Document `digest` module in `src/event_intelligence/__init__.py`
+- [ ] 13. Add unit tests for digest domain models and serialization in `tests/test_digest.py`
+- [ ] 14. Add unit tests for catalog and alert digest collectors in `tests/test_digest.py`
+- [ ] 15. Add unit tests for case verification and retention collectors in `tests/test_digest.py`
+- [ ] 16. Add unit tests for Markdown rendering and JSON/CSV/MD export in `tests/test_digest.py`
+- [ ] 17. Add CLI integration tests in `tests/test_digest.py`
+- [ ] 18. Verify `digest` subcommand in `tests/test_unified_cli.py`
+- [ ] 19. Run real E2E verification against `outputs/`
+- [ ] 20. Update `README.md` with `event-intelligence digest` usage and Phase 11v status
+- [ ] 21. Complete `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
