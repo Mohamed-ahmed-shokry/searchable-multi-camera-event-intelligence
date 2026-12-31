@@ -11,8 +11,8 @@ from event_intelligence.alerts import (
     evaluate_alert_policy,
     load_alert_policy,
 )
-from event_intelligence.catalog import audit_catalog, build_catalog_index
 from event_intelligence.cases import verify_case_package
+from event_intelligence.catalog import audit_catalog, build_catalog_index
 from event_intelligence.digest.types import (
     DigestAlertSummary,
     DigestCaseEntry,
