@@ -3643,3 +3643,62 @@ retention storage governance — with optional `--fail-on-issues` CI gating (exi
 | `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `digest` subcommand |
 | `uv run --locked pytest -v` | ✅ `329 passed, 70 subtests passed` | full test suite (`5` new tests in `tests/test_digest.py` + `digest` checks in `tests/test_unified_cli.py`) |
 | `uv run --locked event-intelligence digest --title "Phase 11v E2E Executive Digest" --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11v_verify` | ✅ exit 0 | `13` runs healthy, `256` events, `31` insights, `1` journey, `27` alerts, `2/2` cases verified, `14` retention artifacts (`5` prunable, `74.94 MB` reclaimable) |
+
+---
+
+## Completed Phase: 11w — System Doctor & Contributor Project Map (2026-12-31)
+
+### Objective
+
+Implement `event_intelligence.doctor`, an offline readiness diagnostics module and CLI subcommand
+that verifies the Python runtime, core locked dependencies, optional detection extras (including
+CUDA availability), declarative YAML configurations in `configs/` (using the real repository
+loaders), and artifact root availability — plus add a concise `docs/PROJECT.md` project map
+linked from `README.md` so new contributors can navigate the repository without reading the full
+`ROADMAP.md`.
+
+Demonstrable end-to-end outcome: running
+`uv run --locked event-intelligence doctor --configs-dir configs --roots outputs/runs outputs/batches outputs/cases`
+validates runtime, dependencies, and every repository YAML config, prints a structured summary
+(or `--json` / `--output-dir`), and exits `2` on failed checks when gated.
+
+### Scope
+
+- `src/event_intelligence/doctor/types.py`: frozen dataclasses `DoctorCheck` and `DoctorReport` with deterministic JSON serialization and status rollup helpers.
+- `src/event_intelligence/doctor/checks.py`: `check_python_runtime`, `check_core_dependencies`, `check_optional_detection_extras`, `check_configs_directory`, `check_artifact_roots`, and `run_doctor_checks`.
+- `src/event_intelligence/doctor/report.py`: `format_doctor_text`, `generate_doctor_markdown`, and `write_doctor_artifacts` (`doctor.json`, `doctor.md`).
+- `src/event_intelligence/doctor/__init__.py` & `__main__.py`: public API exports and CLI (`--configs-dir`, `--roots`, `--require-detection`, `--output-dir`, `--json`, `--fail-on-error`).
+- Unified CLI registration (`doctor` subcommand in `src/event_intelligence/__main__.py` and package docstring in `src/event_intelligence/__init__.py`).
+- Unit and CLI integration tests (`tests/test_doctor.py`, `tests/test_unified_cli.py`).
+- `docs/PROJECT.md` concise project map and `README.md` documentation updates.
+
+### Acceptance Criteria
+
+| ID | Criterion | Verification | Status |
+| --- | --- | --- | --- |
+| 11w-AC1 | `DoctorCheck` and `DoctorReport` serialize deterministically to JSON-compatible dicts with accurate status counts and `has_errors` | Unit tests in `tests/test_doctor.py` (`853e0e5`, `b46bcf9`) | ✅ |
+| 11w-AC2 | Runtime, core dependencies (`numpy`, `opencv-python`, `pyyaml`, `shapely`), and optional detection extras (`torch`, `torchvision`, `ultralytics`, `lap`, CUDA) are checked cleanly without failing in the default locked env | Unit tests + real CLI run (`06d7a60`, `8248b52`) | ✅ |
+| 11w-AC3 | `check_configs_directory()` validates known YAML configs in `configs/` via their real `event_intelligence` loaders and reports pass/warn/error per file | Unit tests (valid + broken YAML) + real CLI run (`5c42ff3`, 9/9 configs ok) | ✅ |
+| 11w-AC4 | `format_doctor_text()`, `generate_doctor_markdown()`, and `write_doctor_artifacts()` render and write `doctor.json` and `doctor.md` | Unit tests + real CLI run (`03ba4be`) | ✅ |
+| 11w-AC5 | `event-intelligence doctor` supports `--configs-dir`, `--roots`, `--require-detection`, `--output-dir`, `--json`, and `--fail-on-error` (exit `2` when errors occur) | CLI integration tests + `tests/test_unified_cli.py` (`b716c6d`, `2ded847`, `e546470`, `f2c266a`) | ✅ |
+| 11w-AC6 | `docs/PROJECT.md` maps architecture, modules, entry points, data flow, configs, tests, and failure modes, and is linked from `README.md` | Path verification + diff review (`84e96b2`, `340f21f`) | ✅ |
+| 11w-AC7 | Full local CI (`ruff check`, `ruff format --check`, CLI smoke checks, `pytest -v`) and remote CI pass on the pushed branch tip | Command output below (remote CI verified after push) | ✅ local |
+
+### Decision Log (Phase 11w)
+
+| Decision | Options Considered | Chosen & Rationale |
+| --- | --- | --- |
+| Base branch | (a) `phase/11s-declarative-alert-policies`; (b) `phase/11v-executive-digest` (`19e86f8`) | **(b) `phase/11v-executive-digest`** — keeps PR #31 untouched while giving `doctor` full coverage of all subpackages and configs including `digest`. |
+| Missing optional detection extras | (a) Report as `warn`; (b) Report as `skip` unless `--require-detection` is passed | **(b) `skip` by default** — the default locked CI environment intentionally omits PyTorch/Ultralytics, so `doctor` stays green (`ok`) out of the box. |
+| Config validation strategy | (a) Generic YAML syntax check only; (b) Dispatch to real `event_intelligence` config loaders by filename prefix with YAML fallback | **(b) Real loaders** — catches schema and validation errors that raw YAML parsing would miss. |
+
+### CI & Validation Log (Phase 11w)
+
+| Command | Result | Notes |
+| --- | --- | --- |
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152` packages) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate |
+| `uv run --locked ruff format --check .` | ✅ `176 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `doctor` subcommand |
+| `uv run --locked pytest -q` | ✅ `336 passed, 71 subtests passed` | full test suite (`7` new tests in `tests/test_doctor.py` + `doctor` checks in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence doctor --configs-dir configs --roots outputs/runs outputs/batches outputs/cases --output-dir outputs/doctor/phase11w_verify --fail-on-error` | ✅ exit 0 | `22` total checks (`17` ok, `0` warn, `0` error, `5` skip); validated `9/9` real YAML configs and exported `doctor.json` + `doctor.md` |

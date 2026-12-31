@@ -52,6 +52,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.digest.__main__",
         "Generate cross-phase executive briefings across catalog, alerts, cases, and retention.",
     ),
+    "doctor": (
+        "event_intelligence.doctor.__main__",
+        "Check Python runtime, dependencies, detection extras, YAML configs, and artifact roots.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
