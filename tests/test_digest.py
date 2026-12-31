@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from pathlib import Path
 from event_intelligence.alerts import AlertEvaluationReport
 from event_intelligence.cases import build_case_package
 from event_intelligence.digest import (
+    DIGEST_RUNS_CSV_COLUMNS,
     DigestAlertSummary,
     DigestCaseEntry,
     DigestCasesSummary,
@@ -18,10 +21,12 @@ from event_intelligence.digest import (
     DigestRetentionSummary,
     ExecutiveDigest,
     discover_case_dirs,
+    generate_digest_markdown,
     summarize_alerts,
     summarize_cases,
     summarize_catalog,
     summarize_retention,
+    write_digest_artifacts,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -229,6 +234,107 @@ class TestDigestCasesAndRetentionCollectors(unittest.TestCase):
             # Dry-run safety: both run directories remain on disk
             self.assertTrue((runs_root / "run_1").is_dir())
             self.assertTrue((runs_root / "run_2").is_dir())
+
+
+class TestDigestReportRenderingAndExport(unittest.TestCase):
+    """Tests for Markdown briefing rendering and JSON/CSV/Markdown export."""
+
+    def test_markdown_and_write_digest_artifacts(self) -> None:
+        digest = ExecutiveDigest(
+            title="Nightly Briefing",
+            generated_at="2026-12-31T21:00:00+00:00",
+            catalog=DigestCatalogSummary(
+                roots=("outputs/runs",),
+                total_runs=1,
+                healthy_runs=1,
+                total_events=3,
+                total_tracks=5,
+                total_insights=1,
+                total_journeys=1,
+                total_clips=2,
+                runs=(
+                    {
+                        "run_id": "run_alpha",
+                        "camera_count": 2,
+                        "event_count": 3,
+                        "track_count": 5,
+                        "insight_count": 1,
+                        "transition_count": 2,
+                        "journey_count": 1,
+                        "clip_count": 2,
+                        "schema_ok": True,
+                        "has_analytics": True,
+                        "has_report": True,
+                    },
+                ),
+            ),
+            alerts=DigestAlertSummary(
+                policy_id="default_alerts",
+                policy_name="Default Alerts",
+                total_alerts=2,
+                severity_counts={"high": 2},
+                top_alerts=(
+                    {
+                        "alert_id": "alt_001",
+                        "severity": "high",
+                        "rule_id": "dwell_rule",
+                        "run_id": "run_alpha",
+                        "hit_count": 2,
+                        "summary": "Long dwell detected",
+                    },
+                ),
+            ),
+            cases=DigestCasesSummary(
+                cases_root="outputs/cases",
+                total_cases=1,
+                verified_cases=1,
+                failed_cases=0,
+                cases=(
+                    DigestCaseEntry(
+                        case_id="case_001",
+                        case_dir="outputs/cases/case_001",
+                        ok=True,
+                        checked_count=3,
+                        error_count=0,
+                    ),
+                ),
+            ),
+            retention=DigestRetentionSummary(
+                policy_id="default_ret",
+                policy_name="Default Retention",
+                total_artifacts=3,
+                kept_count=2,
+                held_count=1,
+                prunable_count=0,
+                total_bytes=4 * 1024 * 1024,
+                reclaimable_bytes=0,
+            ),
+        )
+        md = generate_digest_markdown(digest)
+        self.assertIn("# Nightly Briefing", md)
+        self.assertIn("**HEALTHY**", md)
+        self.assertIn("xychart-beta", md)
+        self.assertIn("`alt_001`", md)
+        self.assertIn("`case_001`", md)
+        self.assertIn("VERIFIED", md)
+        self.assertIn("4.00 MB total", md)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = write_digest_artifacts(digest, Path(tmp) / "digest_out")
+            self.assertTrue(paths["json"].is_file())
+            self.assertTrue(paths["csv"].is_file())
+            self.assertTrue(paths["markdown"].is_file())
+
+            payload = json.loads(paths["json"].read_text(encoding="utf-8"))
+            self.assertEqual(payload["title"], "Nightly Briefing")
+            self.assertEqual(payload["catalog"]["total_runs"], 1)
+
+            with paths["csv"].open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(tuple(reader.fieldnames or ()), DIGEST_RUNS_CSV_COLUMNS)
+                rows = list(reader)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["run_id"], "run_alpha")
 
 
 if __name__ == "__main__":
