@@ -217,6 +217,7 @@ class TestDigestCasesAndRetentionCollectors(unittest.TestCase):
                 "rules:\n"
                 "  - kind: run\n"
                 "    keep_latest: 1\n"
+                "    max_age_days: 0\n"
                 "    enabled: true\n",
                 encoding="utf-8",
             )
