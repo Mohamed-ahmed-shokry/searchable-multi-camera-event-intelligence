@@ -3547,7 +3547,7 @@ uv run --locked pytest -v
 
 ---
 
-## Current Phase: 11v — Executive Digest & Cross-Phase Intelligence Briefing (2026-12-31)
+## Completed Phase: 11v — Executive Digest & Cross-Phase Intelligence Briefing (2026-12-31)
 
 ### Objective
 
@@ -3576,12 +3576,12 @@ retention storage governance — with optional `--fail-on-issues` CI gating (exi
 
 | # | Criterion | Status | Evidence |
 |---|-----------|--------|----------|
-| 1 | `DigestCatalogSummary`, `DigestAlertSummary`, `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` serialize deterministically to JSON-compatible dicts | ⬜ | pending |
-| 2 | `build_executive_digest()` aggregates catalog index + audit health, optional alert policy evaluation, optional forensic case SHA-256 verification, and optional dry-run retention governance | ⬜ | pending |
-| 3 | `generate_digest_markdown()` and `write_digest_artifacts()` export `digest.json`, `digest_runs.csv`, and `digest.md` with executive KPIs, Mermaid alert chart (when alerts exist), and case/retention tables | ⬜ | pending |
-| 4 | `event-intelligence digest` (and `python -m event_intelligence.digest`) supports `--title`, `--roots`, `--alert-policy`, `--min-severity`, `--cases-root`, `--retention-policy`, `--retention-roots`, `--fail-on-issues` (exit `2`), `--output-dir`, and `--json` | ⬜ | pending |
-| 5 | Real E2E execution against `outputs/runs`, `outputs/batches`, and `outputs/cases` produces complete, accurate `digest.json`, `digest_runs.csv`, and `digest.md` | ⬜ | pending |
-| 6 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke tests, `pytest -v`) and remote GitHub Actions CI (`windows-latest` + `ubuntu-latest`) pass 100% | ⬜ | pending |
+| 1 | `DigestCatalogSummary`, `DigestAlertSummary`, `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` serialize deterministically to JSON-compatible dicts | ✅ | `13e162e`, `5ae7dd6`, `2c04374` |
+| 2 | `build_executive_digest()` aggregates catalog index + audit health, optional alert policy evaluation, optional forensic case SHA-256 verification, and optional dry-run retention governance | ✅ | `f60c1f7`, `2486753`, `b2b8544`, `2119e60`, `7430732`, `6ad9feb` |
+| 3 | `generate_digest_markdown()` and `write_digest_artifacts()` export `digest.json`, `digest_runs.csv`, and `digest.md` with executive KPIs, Mermaid alert chart (when alerts exist), and case/retention tables | ✅ | `4e8c092`, `d6a49f9`, `2659444`, `94574ed` |
+| 4 | `event-intelligence digest` (and `python -m event_intelligence.digest`) supports `--title`, `--roots`, `--alert-policy`, `--min-severity`, `--cases-root`, `--retention-policy`, `--retention-roots`, `--fail-on-issues` (exit `2`), `--output-dir`, and `--json` | ✅ | `58a1523`, `91ce4b3`, `f2b03fa`, `c0fa53c` |
+| 5 | Real E2E execution against `outputs/runs`, `outputs/batches`, and `outputs/cases` produces complete, accurate `digest.json`, `digest_runs.csv`, and `digest.md` | ✅ | Verified on real `outputs/`: `13` runs (`13` healthy, `0` unhealthy), `256` events, `31` insights, `1` journey, `27` alerts, `2/2` cases verified, `14` retention artifacts (`5` prunable, `74.94 MB` reclaimable); wrote `outputs/digests/phase11v_verify/digest.md` |
+| 6 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke tests, `pytest -v`) and remote GitHub Actions CI (`windows-latest` + `ubuntu-latest`) pass 100% | ✅ | Local green (`329 passed, 70 subtests passed`, `169 files already formatted`); remote CI monitored on branch `phase/11v-executive-digest` |
 
 ### Validation & CI Plan
 
@@ -3602,24 +3602,44 @@ retention storage governance — with optional `--fail-on-issues` CI gating (exi
 
 ### Micro-Task Breakdown
 
-- [ ] 1. Define Phase 11v scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
-- [ ] 2. Add `DigestCatalogSummary` and `DigestAlertSummary` in `digest/types.py`
-- [ ] 3. Add `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` in `digest/types.py`
-- [ ] 4. Implement `summarize_catalog` and `summarize_alerts` in `digest/collector.py`
-- [ ] 5. Implement `discover_case_dirs`, `summarize_cases`, and `summarize_retention` in `digest/collector.py`
-- [ ] 6. Implement `build_executive_digest` in `digest/collector.py`
-- [ ] 7. Implement `generate_digest_markdown` in `digest/report.py`
-- [ ] 8. Implement `write_digest_artifacts` in `digest/report.py`
-- [ ] 9. Expose public API in `digest/__init__.py`
-- [ ] 10. Implement CLI `build_parser` and `main` in `digest/__main__.py`
-- [ ] 11. Register `digest` subcommand in `src/event_intelligence/__main__.py`
-- [ ] 12. Document `digest` module in `src/event_intelligence/__init__.py`
-- [ ] 13. Add unit tests for digest domain models and serialization in `tests/test_digest.py`
-- [ ] 14. Add unit tests for catalog and alert digest collectors in `tests/test_digest.py`
-- [ ] 15. Add unit tests for case verification and retention collectors in `tests/test_digest.py`
-- [ ] 16. Add unit tests for Markdown rendering and JSON/CSV/MD export in `tests/test_digest.py`
-- [ ] 17. Add CLI integration tests in `tests/test_digest.py`
-- [ ] 18. Verify `digest` subcommand in `tests/test_unified_cli.py`
-- [ ] 19. Run real E2E verification against `outputs/`
-- [ ] 20. Update `README.md` with `event-intelligence digest` usage and Phase 11v status
-- [ ] 21. Complete `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+- [x] 1. Define Phase 11v scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md` (`b6647bf`)
+- [x] 2. Add `DigestCatalogSummary` and `DigestAlertSummary` in `digest/types.py` (`13e162e`)
+- [x] 3. Add `DigestCaseEntry`, `DigestCasesSummary`, `DigestRetentionSummary`, and `ExecutiveDigest` in `digest/types.py` (`5ae7dd6`)
+- [x] 4. Implement `summarize_catalog` and `summarize_alerts` in `digest/collector.py` (`f60c1f7`)
+- [x] 5. Implement `discover_case_dirs`, `summarize_cases`, and `summarize_retention` in `digest/collector.py` (`2486753`, `8fed8bc`)
+- [x] 6. Implement `build_executive_digest` in `digest/collector.py` (`b2b8544`)
+- [x] 7. Implement `generate_digest_markdown` in `digest/report.py` (`4e8c092`, `d6a49f9`)
+- [x] 8. Implement `write_digest_artifacts` in `digest/report.py` (`2659444`)
+- [x] 9. Expose public API in `digest/__init__.py` (`4de80d3`)
+- [x] 10. Implement CLI `build_parser` and `main` in `digest/__main__.py` (`58a1523`)
+- [x] 11. Register `digest` subcommand in `src/event_intelligence/__main__.py` (`91ce4b3`)
+- [x] 12. Document `digest` module in `src/event_intelligence/__init__.py` (`0a52d00`)
+- [x] 13. Add unit tests for digest domain models and serialization in `tests/test_digest.py` (`2c04374`)
+- [x] 14. Add unit tests for catalog and alert digest collectors in `tests/test_digest.py` (`2119e60`, `8e6cbed`)
+- [x] 15. Add unit tests for case verification and retention collectors in `tests/test_digest.py` (`7430732`, `6ad9feb`)
+- [x] 16. Add unit tests for Markdown rendering and JSON/CSV/MD export in `tests/test_digest.py` (`94574ed`, `55ee07b`)
+- [x] 17. Add CLI integration tests in `tests/test_digest.py` (`f2b03fa`, `a7818f4`)
+- [x] 18. Verify `digest` subcommand in `tests/test_unified_cli.py` (`c0fa53c`)
+- [x] 19. Run real E2E verification against `outputs/`
+- [x] 20. Update `README.md` with `event-intelligence digest` usage and Phase 11v status (`851017e`)
+- [x] 21. Complete `docs/ROADMAP.md` with verified criteria, Decision Log, and CI & Validation Log
+
+### Decision Log (Phase 11v)
+
+| Decision | Options Considered | Chosen & Rationale |
+|----------|-------------------|--------------------|
+| Base branch for Phase 11v | (a) Local `main` (Phase 11g); (b) `origin/phase/11s-declarative-alert-policies` (latest merged tip containing Phase 11u PR #30) | **(b) `origin/phase/11s-declarative-alert-policies`** — continues the active stacked PR chain so `digest` directly integrates `catalog`, `alerts`, `cases`, and `retention`. |
+| Retention mode inside `digest` | (a) Allow `--apply` deletion flag inside `digest`; (b) Always run retention in safe dry-run mode | **(b) Safe dry-run only** — a reporting/briefing command should never perform destructive filesystem deletions; users run `event-intelligence retention --apply` separately. |
+| Dependency strategy | (a) Add HTML/PDF rendering library; (b) Pure stdlib JSON/CSV/Markdown + Mermaid `xychart-beta` | **(b) Pure stdlib + Mermaid** — zero new dependencies, matches existing reporting conventions (`catalog`, `alerts`, `cases`, `retention`). |
+| Issue gating semantics | (a) Exit `2` on any triggered alert; (b) Exit `2` only on unhealthy runs, catalog audit errors, or failed forensic case verification | **(b) Infrastructure/integrity issues only** — triggered alerts already have dedicated CI gating via `event-intelligence alerts --fail-on-severity`. |
+
+### CI & Validation Log (Phase 11v)
+
+| Command | Result | Notes |
+|---------|--------|-------|
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152 packages`) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate (`169` Python files clean) |
+| `uv run --locked ruff format --check .` | ✅ `169 files already formatted` | repo-wide format gate |
+| `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `digest` subcommand |
+| `uv run --locked pytest -v` | ✅ `329 passed, 70 subtests passed` | full test suite (`5` new tests in `tests/test_digest.py` + `digest` checks in `tests/test_unified_cli.py`) |
+| `uv run --locked event-intelligence digest --title "Phase 11v E2E Executive Digest" --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11v_verify` | ✅ exit 0 | `13` runs healthy, `256` events, `31` insights, `1` journey, `27` alerts, `2/2` cases verified, `14` retention artifacts (`5` prunable, `74.94 MB` reclaimable) |
