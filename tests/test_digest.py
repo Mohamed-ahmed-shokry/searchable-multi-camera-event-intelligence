@@ -331,7 +331,9 @@ class TestDigestReportRenderingAndExport(unittest.TestCase):
 
             with paths["csv"].open("r", encoding="utf-8", newline="") as handle:
                 reader = csv.DictReader(handle)
-                self.assertEqual(tuple(reader.fieldnames or ()), DIGEST_RUNS_CSV_COLUMNS)
+                self.assertEqual(
+                    tuple(reader.fieldnames or ()), DIGEST_RUNS_CSV_COLUMNS
+                )
                 rows = list(reader)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["run_id"], "run_alpha")
