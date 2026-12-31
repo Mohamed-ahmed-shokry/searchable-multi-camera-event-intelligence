@@ -74,7 +74,7 @@ def generate_digest_markdown(digest: ExecutiveDigest) -> str:
                     "```mermaid",
                     "xychart-beta",
                     '    title "Triggered Alerts by Severity"',
-                    f'    x-axis [{", ".join(f"{chr(34)}{s}{chr(34)}" for s in _SEVERITY_ORDER)}]',
+                    f"    x-axis [{', '.join(f'{chr(34)}{s}{chr(34)}' for s in _SEVERITY_ORDER)}]",
                     '    y-axis "Alerts" 0 --> '
                     + str(max(al.severity_counts.values(), default=1)),
                     f"    bar [{', '.join(counts)}]",
@@ -107,8 +107,10 @@ def generate_digest_markdown(digest: ExecutiveDigest) -> str:
                 "## Forensic Case Integrity",
                 "",
                 f"- **Cases root:** `{cs.cases_root}`",
-                f"- **Total cases:** {cs.total_cases} "
-                f"(verified: {cs.verified_cases}, failed: {cs.failed_cases})",
+                (
+                    f"- **Total cases:** {cs.total_cases} "
+                    f"(verified: {cs.verified_cases}, failed: {cs.failed_cases})"
+                ),
                 "",
             ]
         )
@@ -134,11 +136,15 @@ def generate_digest_markdown(digest: ExecutiveDigest) -> str:
                 "## Retention Governance (Dry-Run)",
                 "",
                 f"- **Policy:** `{ret.policy_id}` ({ret.policy_name})",
-                f"- **Artifacts scanned:** {ret.total_artifacts} "
-                f"(keep: {ret.kept_count}, hold: {ret.held_count}, "
-                f"prunable: {ret.prunable_count})",
-                f"- **Footprint:** {ret.total_mb:.2f} MB total, "
-                f"{ret.reclaimable_mb:.2f} MB reclaimable",
+                (
+                    f"- **Artifacts scanned:** {ret.total_artifacts} "
+                    f"(keep: {ret.kept_count}, hold: {ret.held_count}, "
+                    f"prunable: {ret.prunable_count})"
+                ),
+                (
+                    f"- **Footprint:** {ret.total_mb:.2f} MB total, "
+                    f"{ret.reclaimable_mb:.2f} MB reclaimable"
+                ),
                 "",
             ]
         )
