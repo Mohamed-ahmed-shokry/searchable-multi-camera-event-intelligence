@@ -12,7 +12,6 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 
 from event_intelligence.__main__ import main as cli_main
-
 from event_intelligence.alerts import AlertEvaluationReport
 from event_intelligence.cases import build_case_package
 from event_intelligence.digest import (
