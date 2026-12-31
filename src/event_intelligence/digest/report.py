@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import json
+from pathlib import Path
+
 from event_intelligence.digest.types import ExecutiveDigest
 
 DIGEST_RUNS_CSV_COLUMNS: tuple[str, ...] = (
@@ -170,3 +174,35 @@ def generate_digest_markdown(digest: ExecutiveDigest) -> str:
 
     lines.append("")
     return "\n".join(lines)
+
+
+def write_digest_artifacts(
+    digest: ExecutiveDigest,
+    output_dir: str | Path,
+) -> dict[str, Path]:
+    """Write ``digest.json``, ``digest_runs.csv``, and ``digest.md`` to ``output_dir``."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    json_path = out / "digest.json"
+    json_path.write_text(
+        json.dumps(digest.to_dict(), indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    csv_path = out / "digest_runs.csv"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=DIGEST_RUNS_CSV_COLUMNS)
+        writer.writeheader()
+        for run in digest.catalog.runs:
+            row = {col: run.get(col, "") for col in DIGEST_RUNS_CSV_COLUMNS}
+            writer.writerow(row)
+
+    md_path = out / "digest.md"
+    md_path.write_text(generate_digest_markdown(digest), encoding="utf-8")
+
+    return {
+        "json": json_path,
+        "csv": csv_path,
+        "markdown": md_path,
+    }
