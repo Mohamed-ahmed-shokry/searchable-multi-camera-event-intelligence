@@ -147,7 +147,12 @@ def check_optional_detection_extras(*, required: bool = False) -> list[DoctorChe
                     },
                 )
             )
-        except Exception as exc:  # pragma: no cover - defensive runtime probe
+        except (
+            AttributeError,
+            ImportError,
+            OSError,
+            RuntimeError,
+        ) as exc:  # pragma: no cover - defensive runtime probe
             checks.append(
                 DoctorCheck(
                     name="cuda_runtime",
