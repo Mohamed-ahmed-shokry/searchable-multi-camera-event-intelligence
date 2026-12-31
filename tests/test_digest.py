@@ -8,6 +8,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from event_intelligence.alerts import AlertEvaluationReport
+from event_intelligence.cases import build_case_package
 from event_intelligence.digest import (
     DigestAlertSummary,
     DigestCaseEntry,
@@ -15,8 +17,11 @@ from event_intelligence.digest import (
     DigestCatalogSummary,
     DigestRetentionSummary,
     ExecutiveDigest,
+    discover_case_dirs,
     summarize_alerts,
+    summarize_cases,
     summarize_catalog,
+    summarize_retention,
 )
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
@@ -171,6 +176,58 @@ class TestDigestCatalogAndAlertsCollectors(unittest.TestCase):
             self.assertEqual(alerts.severity_counts.get("high"), 1)
             self.assertEqual(alerts.rule_counts.get("r_dwell"), 1)
             self.assertEqual(len(alerts.top_alerts), 1)
+
+
+class TestDigestCasesAndRetentionCollectors(unittest.TestCase):
+    """Tests for forensic case verification and dry-run retention collectors."""
+
+    def test_summarize_cases_and_retention(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases_root = root / "cases"
+            valid_case = cases_root / "case_ok"
+            empty_report = AlertEvaluationReport(
+                policy_id="p1",
+                policy_name="Policy 1",
+                roots=(str(root),),
+                scanned_runs=1,
+            )
+            build_case_package(empty_report, valid_case, case_id="case_ok")
+
+            tampered_case = cases_root / "case_bad"
+            build_case_package(empty_report, tampered_case, case_id="case_bad")
+            (tampered_case / "alerts.csv").write_text("tampered\n", encoding="utf-8")
+
+            discovered = discover_case_dirs(cases_root)
+            self.assertEqual([p.name for p in discovered], ["case_bad", "case_ok"])
+
+            cases_summary = summarize_cases(cases_root)
+            self.assertEqual(cases_summary.total_cases, 2)
+            self.assertEqual(cases_summary.verified_cases, 1)
+            self.assertEqual(cases_summary.failed_cases, 1)
+
+            runs_root = root / "runs"
+            _create_sample_run(runs_root / "run_1")
+            _create_sample_run(runs_root / "run_2")
+
+            ret_policy = root / "retention_policy.yaml"
+            ret_policy.write_text(
+                "policy_id: test_ret\n"
+                "name: Test Retention\n"
+                "rules:\n"
+                "  - kind: run\n"
+                "    keep_latest: 1\n"
+                "    enabled: true\n",
+                encoding="utf-8",
+            )
+            ret = summarize_retention(ret_policy, [runs_root])
+            self.assertEqual(ret.policy_id, "test_ret")
+            self.assertEqual(ret.total_artifacts, 2)
+            self.assertEqual(ret.kept_count, 1)
+            self.assertEqual(ret.prunable_count, 1)
+            # Dry-run safety: both run directories remain on disk
+            self.assertTrue((runs_root / "run_1").is_dir())
+            self.assertTrue((runs_root / "run_2").is_dir())
 
 
 if __name__ == "__main__":
