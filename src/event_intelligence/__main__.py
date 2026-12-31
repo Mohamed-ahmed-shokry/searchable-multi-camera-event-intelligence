@@ -48,6 +48,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.retention.__main__",
         "Evaluate YAML retention policies, enforce legal holds, and prune old artifacts.",
     ),
+    "digest": (
+        "event_intelligence.digest.__main__",
+        "Generate cross-phase executive briefings across catalog, alerts, cases, and retention.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
