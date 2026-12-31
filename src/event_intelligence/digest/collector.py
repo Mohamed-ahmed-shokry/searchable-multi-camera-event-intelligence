@@ -12,9 +12,17 @@ from event_intelligence.alerts import (
     load_alert_policy,
 )
 from event_intelligence.catalog import audit_catalog, build_catalog_index
+from event_intelligence.cases import verify_case_package
 from event_intelligence.digest.types import (
     DigestAlertSummary,
+    DigestCaseEntry,
+    DigestCasesSummary,
     DigestCatalogSummary,
+    DigestRetentionSummary,
+)
+from event_intelligence.retention import (
+    evaluate_retention_policy,
+    load_retention_policy,
 )
 
 
@@ -92,4 +100,67 @@ def summarize_alerts(
         severity_counts=dict(report.severity_counts),
         rule_counts=dict(sorted(rule_counts.items())),
         top_alerts=top_alerts,
+    )
+
+
+def discover_case_dirs(cases_root: str | Path) -> list[Path]:
+    """Discover forensic case directories containing ``case_manifest.json``."""
+    root = Path(cases_root)
+    if not root.exists():
+        return []
+    if (root / "case_manifest.json").is_file():
+        return [root]
+
+    discovered: list[Path] = []
+    for child in sorted(root.iterdir()):
+        if child.is_dir() and (child / "case_manifest.json").is_file():
+            discovered.append(child)
+    return discovered
+
+
+def summarize_cases(cases_root: str | Path) -> DigestCasesSummary:
+    """Verify every discovered forensic case package under ``cases_root``."""
+    root = Path(cases_root)
+    entries: list[DigestCaseEntry] = []
+    for case_dir in discover_case_dirs(root):
+        report = verify_case_package(case_dir)
+        entries.append(
+            DigestCaseEntry(
+                case_id=report.case_id or case_dir.name,
+                case_dir=str(case_dir),
+                ok=report.is_valid,
+                checked_count=report.checked_files,
+                error_count=len(report.findings),
+                warning_count=0,
+            )
+        )
+
+    verified = sum(1 for e in entries if e.ok)
+    failed = len(entries) - verified
+    return DigestCasesSummary(
+        cases_root=str(root),
+        total_cases=len(entries),
+        verified_cases=verified,
+        failed_cases=failed,
+        cases=tuple(entries),
+    )
+
+
+def summarize_retention(
+    policy_path: str | Path,
+    roots: Sequence[str | Path],
+) -> DigestRetentionSummary:
+    """Evaluate a retention policy in safe dry-run mode and summarize storage."""
+    policy = load_retention_policy(policy_path)
+    report = evaluate_retention_policy(policy, roots, dry_run=True, apply_delete=False)
+    total_bytes = sum(d.size_bytes for d in report.decisions)
+    return DigestRetentionSummary(
+        policy_id=report.policy_id,
+        policy_name=report.policy_name,
+        total_artifacts=report.total_scanned,
+        kept_count=report.kept_count,
+        held_count=report.held_count,
+        prunable_count=report.prune_candidate_count,
+        total_bytes=total_bytes,
+        reclaimable_bytes=report.reclaimable_bytes,
     )
