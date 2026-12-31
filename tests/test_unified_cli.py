@@ -45,6 +45,7 @@ class TestUnifiedCliDispatcher(unittest.TestCase):
             "cases",
             "retention",
             "digest",
+            "doctor",
         ):
             self.assertIn(sub, out)
 
@@ -81,6 +82,7 @@ class TestUnifiedCliDispatcher(unittest.TestCase):
             "cases",
             "retention",
             "digest",
+            "doctor",
         ):
             with self.subTest(subcommand=sub):
                 buf = io.StringIO()
