@@ -20,6 +20,7 @@ runnable package:
 - alerts: declarative YAML alert policy evaluation, cooldown coalescing, and triage reports
 - cases: forensic alert case packaging, OpenCV visual privacy redaction, and SHA-256 verification
 - retention: declarative YAML retention governance, legal-hold exemptions, and safe artifact pruning
+- digest: cross-phase executive intelligence briefings across catalog, alerts, cases, and retention
 - pipeline: single-command end-to-end CV pipeline runner
 - search: structured SQLite query and forensics CLI
 """
