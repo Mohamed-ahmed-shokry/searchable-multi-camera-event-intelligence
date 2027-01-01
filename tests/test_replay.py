@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
+import io
+import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
 import numpy as np
+from helpers import make_video
 
-from event_intelligence.cases import RedactionConfig
+from event_intelligence.__main__ import main as cli_main
+from event_intelligence.cases import RedactionConfig, compute_file_sha256
 from event_intelligence.replay import (
     FrameObservation,
     ReplayConfig,
     ReplayEventWindow,
     load_replay_data,
     render_replay_frame,
+    render_replay_video,
 )
 from event_intelligence.spatial import SceneConfig, ZoneSpec
 from event_intelligence.storage.search_events import SCHEMA_DDL
+from event_intelligence.video import VideoSource
 
 
 def _create_replay_db(db_path: Path) -> Path:
@@ -32,26 +38,26 @@ def _create_replay_db(db_path: Path) -> Path:
         )
         for fid in range(10):
             ts = fid / 10.0
-            # Track 1 (subject) moves right on cam_a
-            x1 = 10.0 + fid * 4.0
+            # Track 1 (subject) moves right on cam_a (fits inside 64x48 test video)
+            x1 = 2.0 + fid * 2.0
             conn.execute(
                 "INSERT INTO track_observations (camera_id, frame_id, track_id, x1, y1, x2, y2, confidence) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ("cam_a", fid, 1, x1, 20.0, x1 + 40.0, 90.0, 0.92),
+                ("cam_a", fid, 1, x1, 8.0, x1 + 18.0, 42.0, 0.92),
             )
             conn.execute(
                 "INSERT INTO trajectories VALUES (?, ?, ?, ?, ?, ?)",
-                (1, "cam_a", fid, ts, x1 + 20.0, 90.0),
+                (1, "cam_a", fid, ts, x1 + 9.0, 42.0),
             )
             # Track 2 (bystander) stationary on right side of cam_a
             conn.execute(
                 "INSERT INTO track_observations (camera_id, frame_id, track_id, x1, y1, x2, y2, confidence) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ("cam_a", fid, 2, 120.0, 25.0, 180.0, 100.0, 0.86),
+                ("cam_a", fid, 2, 38.0, 8.0, 60.0, 44.0, 0.86),
             )
             conn.execute(
                 "INSERT INTO trajectories VALUES (?, ?, ?, ?, ?, ?)",
-                (2, "cam_a", fid, ts, 150.0, 100.0),
+                (2, "cam_a", fid, ts, 49.0, 44.0),
             )
             # Different camera track should be filtered out when camera_id="cam_a"
             conn.execute(
@@ -220,3 +226,80 @@ class TestRenderReplayFrame(unittest.TestCase):
         )
         self.assertEqual(redacted_count, 0)
         self.assertGreater(int(out.sum()), 0)
+
+
+class TestRenderReplayVideoAndCli(unittest.TestCase):
+    """End-to-end tests for render_replay_video and ``event-intelligence replay`` CLI."""
+
+    def test_render_replay_video_and_manifest_sha256(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video_path = make_video(root, name="clip.avi", count=10)
+            db_path = _create_replay_db(root / "intelligence.db")
+            out_video = root / "out" / "review.mp4"
+
+            manifest = render_replay_video(
+                video_path,
+                db_path,
+                out_video,
+                config=ReplayConfig(
+                    camera_id="cam_a",
+                    highlight_track_id=1,
+                    start_time=0.2,
+                    end_time=0.8,
+                    redaction=RedactionConfig(mode="bystanders", method="pixelate"),
+                ),
+            )
+            self.assertTrue(out_video.is_file())
+            self.assertEqual(manifest.rendered_frames, 6)
+            self.assertEqual(manifest.redacted_frames, 6)
+            self.assertEqual(manifest.unique_tracks, (1, 2))
+            self.assertEqual(manifest.active_events, ("evt_0001",))
+            self.assertEqual(manifest.output_sha256, compute_file_sha256(out_video))
+
+            manifest_json = root / "out" / "replay_manifest.json"
+            self.assertTrue(manifest_json.is_file())
+            parsed = json.loads(manifest_json.read_text(encoding="utf-8"))
+            self.assertEqual(parsed["rendered_frames"], 6)
+
+            with VideoSource(out_video) as src:
+                self.assertEqual(src.metadata.frame_count, 6)
+
+    def test_cli_replay_with_bystander_redaction_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video_path = make_video(root, name="clip.avi", count=10)
+            db_path = _create_replay_db(root / "intelligence.db")
+            out_video = root / "cli_out" / "review.mp4"
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(
+                    [
+                        "replay",
+                        "--video",
+                        str(video_path),
+                        "--db",
+                        str(db_path),
+                        "--camera",
+                        "cam_a",
+                        "--highlight-track",
+                        "1",
+                        "--start-time",
+                        "0.0",
+                        "--end-time",
+                        "0.5",
+                        "--redact",
+                        "bystanders",
+                        "--redact-method",
+                        "blur",
+                        "--output",
+                        str(out_video),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["rendered_frames"], 5)
+            self.assertEqual(payload["redacted_frames"], 5)
+            self.assertTrue(out_video.is_file())
