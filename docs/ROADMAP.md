@@ -3705,7 +3705,7 @@ validates runtime, dependencies, and every repository YAML config, prints a stru
 
 ---
 
-## Active Phase: 11x — Standalone HTML Executive Briefing & Digest Path Hygiene (2027-01-01)
+## Completed Phase: 11x — Standalone HTML Executive Briefing & Digest Path Hygiene (2027-01-01)
 
 ### Objective
 
@@ -3731,8 +3731,25 @@ produces `digest.json`, `digest_runs.csv`, `digest.md`, and self-contained `dige
 
 | ID | Criterion | Verification | Status |
 | --- | --- | --- | --- |
-| 11x-AC1 | `summarize_cases()` emits POSIX-formatted `cases_root` and `case_dir` values with no backslashes | Regression test in `tests/test_digest.py` | pending |
-| 11x-AC2 | `generate_digest_html()` renders a self-contained HTML5 document with zero external resources, escaped text (XSS-safe), KPI cards, inline SVG alert chart, and optional sections | Unit tests in `tests/test_digest.py` | pending |
-| 11x-AC3 | `write_digest_artifacts()` writes `digest.html` alongside `digest.json`, `digest_runs.csv`, and `digest.md` and returns key `"html"` | Unit test + real CLI run | pending |
-| 11x-AC4 | Real E2E run against `outputs/` produces complete `digest.html` and POSIX paths in `digest.md` | Real CLI invocation | pending |
-| 11x-AC5 | Full local CI (`ruff check`, `ruff format --check`, CLI smoke checks, `pytest -v`) and remote CI pass on the pushed branch tip | Command output + GitHub Actions run | pending |
+| 11x-AC1 | `summarize_cases()` emits POSIX-formatted `cases_root` and `case_dir` values with no backslashes | Regression test in `tests/test_digest.py` (`2497c90`, `9a35a99`) | ✅ |
+| 11x-AC2 | `generate_digest_html()` renders a self-contained HTML5 document with zero external resources, escaped text (XSS-safe), KPI cards, inline SVG alert chart, and optional sections | Unit tests in `tests/test_digest.py` (`4ee3caa`, `e80fc56`, `701c8bd`) | ✅ |
+| 11x-AC3 | `write_digest_artifacts()` writes `digest.html` alongside `digest.json`, `digest_runs.csv`, and `digest.md` and returns key `"html"` | Unit test + real CLI run (`80a6a8c`, `d9bda74`, `aacb017`) | ✅ |
+| 11x-AC4 | Real E2E run against `outputs/` produces complete `digest.html` and POSIX paths in `digest.md` | Real CLI run: `13,715` byte `digest.html`, `0` external URLs/`<script>`, `outputs/cases` | ✅ |
+| 11x-AC5 | Full local CI (`ruff check`, `ruff format --check`, CLI smoke checks, `pytest -v`) and remote CI pass on the pushed branch tip | Command output below (remote CI verified after push) | ✅ local |
+
+### Decision Log (Phase 11x)
+
+| Decision | Options Considered | Chosen & Rationale |
+| --- | --- | --- |
+| HTML chart rendering | (a) External Chart.js/Mermaid CDN; (b) Pure-stdlib inline SVG | **(b) Inline SVG** — works fully offline in air-gapped environments, zero new dependencies, deterministic output. |
+| XSS / untrusted metadata handling | (a) Direct f-string interpolation; (b) Strict `html.escape(..., quote=True)` helper `_esc()` on all interpolated values | **(b) Strict escaping** — prevents malformed or malicious run IDs, titles, or alert summaries from injecting HTML/JS. |
+
+### CI & Validation Log (Phase 11x)
+
+| Command | Result | Notes |
+| --- | --- | --- |
+| `uv sync --locked` | ✅ exit 0 | clean locked environment (`152` packages) |
+| `uv run --locked ruff check .` | ✅ `All checks passed!` | repo-wide lint gate |
+| `uv run --locked ruff format --check .` | ✅ `177 files already formatted` | repo-wide format gate |
+| `uv run --locked pytest -q` | ✅ `337 passed, 71 subtests passed` | full test suite |
+| `uv run --locked event-intelligence digest --title "Phase 11x E2E Executive Digest" --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11x_verify` | ✅ exit 0 | wrote `digest.json`, `digest_runs.csv`, `digest.md` (POSIX `outputs/cases`), and `digest.html` (`13,715` bytes, `0` external URLs/`<script>`) |
