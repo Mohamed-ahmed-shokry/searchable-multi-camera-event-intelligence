@@ -342,9 +342,11 @@ def generate_digest_html(digest: ExecutiveDigest) -> str:
         [
             "<main>",
             "<header>",
-            f"<div><h1>{_esc(digest.title)}</h1>"
-            f'<div class="meta">Generated at <code>{_esc(digest.generated_at)}</code> '
-            f"&middot; Roots: {roots_html}</div></div>",
+            (
+                f"<div><h1>{_esc(digest.title)}</h1>"
+                f'<div class="meta">Generated at <code>{_esc(digest.generated_at)}</code> '
+                f"&middot; Roots: {roots_html}</div></div>"
+            ),
             f'<span class="{status_cls}">{status_label}</span>',
             "</header>",
             _render_kpis(digest),
