@@ -213,6 +213,9 @@ class TestDigestCasesAndRetentionCollectors(unittest.TestCase):
             self.assertEqual(cases_summary.total_cases, 2)
             self.assertEqual(cases_summary.verified_cases, 1)
             self.assertEqual(cases_summary.failed_cases, 1)
+            self.assertNotIn("\\", cases_summary.cases_root)
+            for entry in cases_summary.cases:
+                self.assertNotIn("\\", entry.case_dir)
 
             runs_root = root / "runs"
             _create_sample_run(runs_root / "run_1")
