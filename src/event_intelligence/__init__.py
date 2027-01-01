@@ -22,6 +22,7 @@ runnable package:
 - retention: declarative YAML retention governance, legal-hold exemptions, and safe artifact pruning
 - digest: cross-phase executive intelligence briefings across catalog, alerts, cases, and retention
 - doctor: environment, dependency, YAML config, and artifact root readiness diagnostics
+- replay: offline deterministic video replay, track highlighting, and frame-by-frame visual redaction
 - pipeline: single-command end-to-end CV pipeline runner
 - search: structured SQLite query and forensics CLI
 """
