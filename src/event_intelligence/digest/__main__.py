@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="Optional directory to write digest.json, digest_runs.csv, and digest.md.",
+        help="Optional directory to write digest.json, digest_runs.csv, digest.md, and digest.html.",
     )
     parser.add_argument(
         "--fail-on-issues",
@@ -134,6 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if artifacts is not None:
             print(f"  wrote: {artifacts['markdown']}")
+            print(f"  wrote: {artifacts['html']}")
 
     if args.fail_on_issues and digest.has_issues:
         return 2

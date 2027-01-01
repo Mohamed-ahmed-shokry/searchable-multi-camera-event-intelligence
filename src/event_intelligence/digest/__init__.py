@@ -10,6 +10,7 @@ from event_intelligence.digest.collector import (
     summarize_catalog,
     summarize_retention,
 )
+from event_intelligence.digest.html_report import generate_digest_html
 from event_intelligence.digest.report import (
     DIGEST_RUNS_CSV_COLUMNS,
     generate_digest_markdown,
@@ -34,6 +35,7 @@ __all__ = [
     "ExecutiveDigest",
     "build_executive_digest",
     "discover_case_dirs",
+    "generate_digest_html",
     "generate_digest_markdown",
     "summarize_alerts",
     "summarize_cases",

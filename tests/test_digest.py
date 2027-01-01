@@ -23,6 +23,7 @@ from event_intelligence.digest import (
     DigestRetentionSummary,
     ExecutiveDigest,
     discover_case_dirs,
+    generate_digest_html,
     generate_digest_markdown,
     summarize_alerts,
     summarize_cases,
@@ -212,6 +213,9 @@ class TestDigestCasesAndRetentionCollectors(unittest.TestCase):
             self.assertEqual(cases_summary.total_cases, 2)
             self.assertEqual(cases_summary.verified_cases, 1)
             self.assertEqual(cases_summary.failed_cases, 1)
+            self.assertNotIn("\\", cases_summary.cases_root)
+            for entry in cases_summary.cases:
+                self.assertNotIn("\\", entry.case_dir)
 
             runs_root = root / "runs"
             _create_sample_run(runs_root / "run_1")
@@ -326,6 +330,7 @@ class TestDigestReportRenderingAndExport(unittest.TestCase):
             self.assertTrue(paths["json"].is_file())
             self.assertTrue(paths["csv"].is_file())
             self.assertTrue(paths["markdown"].is_file())
+            self.assertTrue(paths["html"].is_file())
 
             payload = json.loads(paths["json"].read_text(encoding="utf-8"))
             self.assertEqual(payload["title"], "Nightly Briefing")
@@ -339,6 +344,83 @@ class TestDigestReportRenderingAndExport(unittest.TestCase):
                 rows = list(reader)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["run_id"], "run_alpha")
+
+    def test_html_briefing_is_self_contained_and_escaped(self) -> None:
+        digest = ExecutiveDigest(
+            title='Briefing <script>alert("xss")</script>',
+            generated_at="2027-01-01T00:00:00+00:00",
+            catalog=DigestCatalogSummary(
+                roots=("outputs/runs",),
+                total_runs=1,
+                healthy_runs=1,
+                total_events=2,
+                runs=(
+                    {
+                        "run_id": "run_1",
+                        "camera_count": 1,
+                        "event_count": 2,
+                        "track_count": 1,
+                        "insight_count": 0,
+                        "journey_count": 0,
+                        "clip_count": 0,
+                        "schema_ok": True,
+                    },
+                ),
+            ),
+            alerts=DigestAlertSummary(
+                policy_id="pol_1",
+                policy_name="Policy <b>bold</b>",
+                total_alerts=3,
+                severity_counts={"high": 2, "medium": 1},
+                top_alerts=(
+                    {
+                        "alert_id": "a1",
+                        "severity": "high",
+                        "rule_id": "r1",
+                        "run_id": "run_1",
+                        "hit_count": 2,
+                        "summary": '<img src=x onerror="bad()">',
+                    },
+                ),
+            ),
+            cases=DigestCasesSummary(
+                cases_root="outputs/cases",
+                total_cases=1,
+                verified_cases=1,
+                failed_cases=0,
+                cases=(
+                    DigestCaseEntry(
+                        case_id="case_001",
+                        case_dir="outputs/cases/case_001",
+                        ok=True,
+                        checked_count=2,
+                        error_count=0,
+                    ),
+                ),
+            ),
+            retention=DigestRetentionSummary(
+                policy_id="ret_1",
+                policy_name="Retention",
+                total_artifacts=4,
+                kept_count=2,
+                held_count=1,
+                prunable_count=1,
+                total_bytes=10 * 1024 * 1024,
+                reclaimable_bytes=2 * 1024 * 1024,
+            ),
+        )
+        html = generate_digest_html(digest)
+        self.assertIn("<!DOCTYPE html>", html)
+        self.assertIn('<svg class="chart"', html)
+        self.assertIn("HEALTHY", html)
+        self.assertIn("VERIFIED", html)
+        self.assertIn("2.00 MB", html)
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("<img src=x", html)
+        self.assertNotIn("http://", html)
+        self.assertNotIn("https://", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn("&lt;img src=x onerror=&quot;bad()&quot;&gt;", html)
 
 
 class TestDigestCliIntegration(unittest.TestCase):

@@ -129,7 +129,7 @@ def summarize_cases(cases_root: str | Path) -> DigestCasesSummary:
         entries.append(
             DigestCaseEntry(
                 case_id=report.case_id or case_dir.name,
-                case_dir=str(case_dir),
+                case_dir=case_dir.as_posix(),
                 ok=report.is_valid,
                 checked_count=report.checked_files,
                 error_count=len(report.findings),
@@ -140,7 +140,7 @@ def summarize_cases(cases_root: str | Path) -> DigestCasesSummary:
     verified = sum(1 for e in entries if e.ok)
     failed = len(entries) - verified
     return DigestCasesSummary(
-        cases_root=str(root),
+        cases_root=root.as_posix(),
         total_cases=len(entries),
         verified_cases=verified,
         failed_cases=failed,

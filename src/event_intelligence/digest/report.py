@@ -6,6 +6,7 @@ import csv
 import json
 from pathlib import Path
 
+from event_intelligence.digest.html_report import generate_digest_html
 from event_intelligence.digest.types import ExecutiveDigest
 
 DIGEST_RUNS_CSV_COLUMNS: tuple[str, ...] = (
@@ -180,7 +181,7 @@ def write_digest_artifacts(
     digest: ExecutiveDigest,
     output_dir: str | Path,
 ) -> dict[str, Path]:
-    """Write ``digest.json``, ``digest_runs.csv``, and ``digest.md`` to ``output_dir``."""
+    """Write ``digest.json``, ``digest_runs.csv``, ``digest.md``, and ``digest.html``."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -201,8 +202,12 @@ def write_digest_artifacts(
     md_path = out / "digest.md"
     md_path.write_text(generate_digest_markdown(digest), encoding="utf-8")
 
+    html_path = out / "digest.html"
+    html_path.write_text(generate_digest_html(digest), encoding="utf-8")
+
     return {
         "json": json_path,
         "csv": csv_path,
         "markdown": md_path,
+        "html": html_path,
     }
