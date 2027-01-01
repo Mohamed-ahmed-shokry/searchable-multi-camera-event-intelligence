@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import cv2
 import numpy as np
 
+from event_intelligence.cases.packager import compute_file_sha256
 from event_intelligence.cases.redaction import redact_image_regions
 from event_intelligence.cases.types import BoundingBox
+from event_intelligence.replay.loader import load_replay_data
 from event_intelligence.replay.types import (
     FrameObservation,
     ReplayConfig,
     ReplayEventWindow,
+    ReplayManifest,
 )
 from event_intelligence.spatial.reason_zones_lines import (
     SceneConfig,
     draw_zones_and_lines,
+    load_scene_config,
 )
+from event_intelligence.video.video_source import VideoSource
 
 _HIGHLIGHT_BGR = (0, 215, 255)  # Gold
 _DEFAULT_BOX_BGR = (255, 190, 0)  # Cyan-blue
@@ -166,3 +173,158 @@ def render_replay_frame(
             )
 
     return canvas, redacted_count
+
+
+def _open_video_writer(
+    output_path: Path,
+    *,
+    preferred_codec: str,
+    fps: float,
+    width: int,
+    height: int,
+) -> tuple[cv2.VideoWriter, str]:
+    """Open an OpenCV VideoWriter with cross-platform codec fallback."""
+    candidates = [preferred_codec]
+    for fallback in ("mp4v", "MJPG"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+    for codec in candidates:
+        fourcc = cv2.VideoWriter_fourcc(*codec)
+        writer = cv2.VideoWriter(str(output_path), fourcc, fps, (width, height))
+        if writer.isOpened():
+            return writer, codec
+        writer.release()
+    raise OSError(
+        f"Could not open VideoWriter for {output_path} with codecs {candidates}"
+    )
+
+
+def render_replay_video(
+    video_path: str | Path,
+    db_path: str | Path,
+    output_video_path: str | Path,
+    *,
+    config: ReplayConfig | None = None,
+    scene_config_path: str | Path | None = None,
+    manifest_path: str | Path | None = None,
+) -> ReplayManifest:
+    """Render a selective, annotated, optionally redacted review video from SQLite."""
+    cfg = config or ReplayConfig()
+    out_video = Path(output_video_path)
+    out_video.parent.mkdir(parents=True, exist_ok=True)
+    scene_cfg = (
+        load_scene_config(scene_config_path) if scene_config_path is not None else None
+    )
+
+    with VideoSource(video_path) as source:
+        meta = source.metadata
+        fps = meta.fps
+        total_frames = meta.frame_count
+        start_frame = (
+            max(0, min(total_frames, round(cfg.start_time * fps)))
+            if cfg.start_time is not None
+            else 0
+        )
+        end_frame = (
+            max(start_frame, min(total_frames, round(cfg.end_time * fps)))
+            if cfg.end_time is not None
+            else total_frames
+        )
+        if end_frame <= start_frame:
+            raise ValueError(
+                f"Empty frame range [{start_frame}, {end_frame}) for {video_path}"
+            )
+
+        data = load_replay_data(
+            db_path,
+            camera_id=cfg.camera_id,
+            start_frame=start_frame,
+            end_frame=end_frame,
+        )
+
+        writer, codec_used = _open_video_writer(
+            out_video,
+            preferred_codec=cfg.codec,
+            fps=fps,
+            width=meta.width,
+            height=meta.height,
+        )
+
+        trail_history: dict[int, list[tuple[float, float]]] = {}
+        rendered_frames = 0
+        redacted_frames = 0
+        seen_tracks: set[int] = set()
+        seen_events: set[str] = set()
+
+        try:
+            for frame_id, frame in source.iter_frames(
+                start=start_frame, stop=end_frame
+            ):
+                timestamp = frame_id / fps
+                obs_list = data.observations_by_frame.get(frame_id, ())
+                for obs in obs_list:
+                    seen_tracks.add(obs.track_id)
+
+                for tid, tx, ty in data.trajectories_by_frame.get(frame_id, ()):
+                    trail_history.setdefault(tid, []).append((tx, ty))
+                # Fallback: if trajectories table has no point for an observed track, use bbox foot
+                if obs_list and frame_id not in data.trajectories_by_frame:
+                    for obs in obs_list:
+                        trail_history.setdefault(obs.track_id, []).append(
+                            ((obs.x1 + obs.x2) / 2.0, obs.y2)
+                        )
+
+                active_events = [ev for ev in data.events if ev.is_active_at(timestamp)]
+                for ev in active_events:
+                    seen_events.add(ev.event_id)
+
+                annotated, redacted_boxes = render_replay_frame(
+                    frame,
+                    frame_id=frame_id,
+                    timestamp=timestamp,
+                    observations=obs_list,
+                    trail_history=trail_history,
+                    active_events=active_events,
+                    config=cfg,
+                    scene_config=scene_cfg,
+                )
+                if redacted_boxes > 0:
+                    redacted_frames += 1
+                writer.write(annotated)
+                rendered_frames += 1
+        finally:
+            writer.release()
+
+    output_sha256 = compute_file_sha256(out_video)
+    output_bytes = out_video.stat().st_size
+
+    manifest = ReplayManifest(
+        source_path=Path(video_path).resolve().as_posix(),
+        db_path=Path(db_path).resolve().as_posix(),
+        output_video_path=out_video.resolve().as_posix(),
+        output_sha256=output_sha256,
+        output_bytes=output_bytes,
+        camera_id=cfg.camera_id,
+        fps=fps,
+        width=meta.width,
+        height=meta.height,
+        start_frame=start_frame,
+        end_frame=end_frame,
+        rendered_frames=rendered_frames,
+        redacted_frames=redacted_frames,
+        unique_tracks=tuple(sorted(seen_tracks)),
+        active_events=tuple(sorted(seen_events)),
+        codec_used=codec_used,
+        config=cfg,
+    )
+
+    resolved_manifest = (
+        Path(manifest_path)
+        if manifest_path is not None
+        else out_video.with_name("replay_manifest.json")
+    )
+    resolved_manifest.parent.mkdir(parents=True, exist_ok=True)
+    resolved_manifest.write_text(
+        json.dumps(manifest.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+    return manifest
