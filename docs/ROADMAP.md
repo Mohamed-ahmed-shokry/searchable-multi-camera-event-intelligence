@@ -3753,3 +3753,74 @@ produces `digest.json`, `digest_runs.csv`, `digest.md`, and self-contained `dige
 | `uv run --locked ruff format --check .` | ✅ `177 files already formatted` | repo-wide format gate |
 | `uv run --locked pytest -q` | ✅ `337 passed, 71 subtests passed` | full test suite |
 | `uv run --locked event-intelligence digest --title "Phase 11x E2E Executive Digest" --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11x_verify` | ✅ exit 0 | wrote `digest.json`, `digest_runs.csv`, `digest.md` (POSIX `outputs/cases`), and `digest.html` (`13,715` bytes, `0` external URLs/`<script>`) |
+
+---
+
+## Active Phase: 11y — Offline Deterministic Video Replay & Redacted Review Renderer (2027-01-01)
+
+### Objective
+
+Implement `event_intelligence.replay`, an offline OpenCV video replay and redacted review renderer
+that reads source footage (`VideoSource`, supporting both MP4 files and MOT17 frame sequences) and
+persisted tracks/trajectories/events from `intelligence.db` to render selective, review-ready MP4
+clips with configurable overlays (bounding boxes, trajectory trails, polygon zones/tripwire lines,
+telemetry HUD) and **frame-by-frame OpenCV visual privacy redaction** (`none`, `bystanders`, `all`
+via Gaussian blur or pixelation) plus a SHA-256 `replay_manifest.json`.
+
+Demonstrable end-to-end outcome: running
+`uv run --locked event-intelligence replay --video data/fallback_clips/people-detection.mp4 --db outputs/runs/people_detection/intelligence.db --start-time 0 --end-time 3 --highlight-track 1 --redact bystanders --output outputs/replays/phase11y_verify/replay.mp4`
+renders a playable redacted review MP4 clip with subject highlight, trajectory trails, and telemetry
+HUD, alongside a deterministic `replay_manifest.json` with SHA-256 digest and frame/redaction counts.
+
+### Scope
+
+- `src/event_intelligence/replay/types.py`: frozen domain dataclasses (`ReplayConfig`, `FrameObservation`, `ReplayEventWindow`, `ReplayData`, `ReplayManifest`).
+- `src/event_intelligence/replay/loader.py`: read-only SQLite loader (`load_replay_data`) reading `track_observations`, `trajectories`, and `events` with legacy and multi-camera schema support.
+- `src/event_intelligence/replay/renderer.py`: pure OpenCV frame annotator (`render_replay_frame`) and end-to-end video renderer (`render_replay_video`) with cross-platform codec fallback, bystander/all redaction, and SHA-256 manifest export.
+- `src/event_intelligence/replay/__init__.py` & `__main__.py`: public API exports and CLI (`--video`, `--db`, `--output`, `--camera`, `--scene-config`, `--track-id`, `--highlight-track`, `--start-time`, `--end-time`, `--trail-length`, `--no-boxes`, `--no-trails`, `--no-zones`, `--no-hud`, `--redact`, `--redact-method`, `--manifest`, `--json`).
+- Unified CLI registration (`replay` subcommand in `src/event_intelligence/__main__.py`, `src/event_intelligence/__init__.py`, `docs/PROJECT.md`, and `README.md`).
+- Unit and CLI integration tests (`tests/test_replay.py`, `tests/test_unified_cli.py`).
+- Real E2E execution on `data/fallback_clips/people-detection.mp4` + `outputs/runs/people_detection/intelligence.db`.
+
+### Acceptance Criteria
+
+| ID | Criterion | Verification | Status |
+| --- | --- | --- | --- |
+| 11y-AC1 | `ReplayConfig` validates trail length, time bounds, and redaction settings cleanly | Unit tests in `tests/test_replay.py` | ⬜ |
+| 11y-AC2 | `load_replay_data()` loads observations, trajectories, and event windows from both multi-camera and legacy (no `camera_id`) `intelligence.db` schemas | Unit tests in `tests/test_replay.py` | ⬜ |
+| 11y-AC3 | `render_replay_frame()` applies OpenCV `bystanders`/`all` redaction (preserving highlighted subject pixels under `bystanders`), draws trails, boxes, optional zones, and HUD without mutating input frame | Unit tests in `tests/test_replay.py` | ⬜ |
+| 11y-AC4 | `render_replay_video()` renders a readable video via `VideoSource` + `cv2.VideoWriter` and writes `replay_manifest.json` with SHA-256 digest, frame count, and redacted frame count | Unit + E2E tests in `tests/test_replay.py` | ⬜ |
+| 11y-AC5 | `event-intelligence replay` CLI supports all overlay, time-window, subject-highlight, and redaction flags and is registered in unified CLI | CLI tests in `tests/test_replay.py` & `tests/test_unified_cli.py` | ⬜ |
+| 11y-AC6 | Real E2E execution against `data/fallback_clips/people-detection.mp4` and `outputs/runs/people_detection/intelligence.db` with `--redact bystanders` produces a playable MP4 and valid `replay_manifest.json` | Real CLI execution | ⬜ |
+| 11y-AC7 | All local CI-parity checks (`uv sync --locked`, `ruff check .`, `ruff format --check .`, CLI smoke, `pytest -v`) and remote Windows + Ubuntu CI matrix runs pass 100% | Local + remote CI | ⬜ |
+
+### Validation & CI Plan
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked event-intelligence --version
+uv run --locked python -m event_intelligence --help
+uv run --locked pytest -v
+```
+
+### Exclusions (deferred)
+
+- **Real-time RTSP streaming / browser WebRTC playback / audio muxing:** Deferred to Phase 12 productization; replay renders deterministic offline MP4 files via OpenCV.
+
+### Micro-Task Breakdown
+
+- [ ] 1. Define Phase 11y scope, acceptance criteria, and micro-task checklist in `docs/ROADMAP.md`
+- [ ] 2. Add `ReplayConfig`, `FrameObservation`, `ReplayEventWindow`, `ReplayData`, and `ReplayManifest` in `replay/types.py`
+- [ ] 3. Implement `load_replay_data` with legacy + multi-camera schema support in `replay/loader.py`
+- [ ] 4. Implement `render_replay_frame` with redaction, zones, trails, boxes, and HUD in `replay/renderer.py`
+- [ ] 5. Implement `render_replay_video` with codec fallback and SHA-256 manifest export in `replay/renderer.py`
+- [ ] 6. Expose public API in `replay/__init__.py`
+- [ ] 7. Implement CLI `build_parser` and `main` in `replay/__main__.py`
+- [ ] 8. Register `replay` subcommand in `src/event_intelligence/__main__.py` and update `src/event_intelligence/__init__.py`
+- [ ] 9. Add unit tests for `ReplayConfig` and `load_replay_data` (modern + legacy DB) in `tests/test_replay.py`
+- [ ] 10. Add unit tests for `render_replay_frame` (trails, HUD, bystander redaction) in `tests/test_replay.py`
+- [ ] 11. Add E2E unit tests for `render_replay_video` and CLI integration in `tests/test_replay.py` and `tests/test_unified_cli.py`
+- [ ] 12. Run real E2E verification on `people-detection.mp4` + `outputs/runs/people_detection/intelligence.db`
+- [ ] 13. Update `docs/PROJECT.md`, `README.md`, and `docs/ROADMAP.md` with verified evidence
