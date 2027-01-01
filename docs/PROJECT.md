@@ -52,6 +52,7 @@ Productization (dashboard/API/auth/deployment) is intentionally deferred to Phas
 | `retention/` | Declarative YAML retention governance, legal-hold exemptions, and safe pruning |
 | `digest/` | Cross-phase executive briefings aggregating catalog, alerts, cases, and retention |
 | `doctor/` | Runtime, dependency, optional extra, YAML config, and artifact root readiness diagnostics |
+| `replay/` | Offline deterministic video replay, subject highlighting, and frame-by-frame visual redaction |
 | `pipeline.py` | End-to-end single- and multi-camera pipeline runner |
 | `search.py` | SQLite query and forensics CLI |
 | `__main__.py` | Unified CLI dispatcher (`event-intelligence <subcommand>`) |
@@ -89,7 +90,7 @@ uv run --locked pytest -v
 ```
 
 Run `uv run --locked event-intelligence <subcommand> --help` for any subcommand:
-`pipeline`, `search`, `multicam`, `compare`, `evaluate`, `batch`, `catalog`, `alerts`, `cases`, `retention`, `digest`, `doctor`.
+`pipeline`, `search`, `multicam`, `compare`, `evaluate`, `batch`, `catalog`, `alerts`, `cases`, `retention`, `digest`, `doctor`, `replay`.
 
 ## 6. Key Invariants & Failure Modes
 

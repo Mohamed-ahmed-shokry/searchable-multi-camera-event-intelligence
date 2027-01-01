@@ -56,6 +56,10 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
         "event_intelligence.doctor.__main__",
         "Check Python runtime, dependencies, detection extras, YAML configs, and artifact roots.",
     ),
+    "replay": (
+        "event_intelligence.replay.__main__",
+        "Render selective annotated and privacy-redacted review videos from intelligence.db.",
+    ),
 }
 
 _ALIASES: dict[str, str] = {
