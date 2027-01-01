@@ -3702,3 +3702,37 @@ validates runtime, dependencies, and every repository YAML config, prints a stru
 | `uv run --locked event-intelligence --version` & `python -m event_intelligence --help` | ✅ exit 0 | `event-intelligence 0.1.0`, lists `doctor` subcommand |
 | `uv run --locked pytest -q` | ✅ `336 passed, 71 subtests passed` | full test suite (`7` new tests in `tests/test_doctor.py` + `doctor` checks in `tests/test_unified_cli.py`) |
 | `uv run --locked event-intelligence doctor --configs-dir configs --roots outputs/runs outputs/batches outputs/cases --output-dir outputs/doctor/phase11w_verify --fail-on-error` | ✅ exit 0 | `22` total checks (`17` ok, `0` warn, `0` error, `5` skip); validated `9/9` real YAML configs and exported `doctor.json` + `doctor.md` |
+
+---
+
+## Active Phase: 11x — Standalone HTML Executive Briefing & Digest Path Hygiene (2027-01-01)
+
+### Objective
+
+Close two real gaps observed in the Phase 11v executive digest output (`outputs/digests/phase11v_verify/digest.md`):
+
+1. **Cross-platform path hygiene:** `summarize_cases()` serialized raw `str(root)` / `str(case_dir)` paths, leaking Windows backslashes (`outputs\cases`) into `digest.json` and `digest.md`.
+2. **Standalone browser-viewable briefing:** Operators and stakeholders currently only receive `digest.json`, `digest_runs.csv`, and `digest.md` (requiring a Markdown/Mermaid viewer). Add a zero-dependency, XSS-safe, self-contained `digest.html` briefing with KPI cards, an inline SVG alert severity bar chart, forensic case status badges, retention storage bar, and catalog runs table.
+
+Demonstrable end-to-end outcome: running
+`uv run --locked event-intelligence digest --title "Phase 11x E2E Executive Digest" --roots outputs/runs outputs/batches --alert-policy configs/alert_policy.yaml --cases-root outputs/cases --retention-policy configs/retention_policy.yaml --retention-roots outputs/runs outputs/batches outputs/cases --output-dir outputs/digests/phase11x_verify`
+produces `digest.json`, `digest_runs.csv`, `digest.md`, and self-contained `digest.html` with POSIX paths across platforms.
+
+### Scope
+
+- `src/event_intelligence/digest/collector.py`: normalize `cases_root` and `case_dir` with `Path.as_posix()`.
+- `src/event_intelligence/digest/html_report.py`: pure-stdlib `generate_digest_html(digest)` with `html.escape`, inline CSS (light/dark mode), KPI cards, inline SVG alert severity bar chart, case integrity badges, retention bar, and catalog runs table.
+- `src/event_intelligence/digest/report.py`: emit `digest.html` in `write_digest_artifacts()`.
+- `src/event_intelligence/digest/__init__.py` & `__main__.py`: export `generate_digest_html` and mention `digest.html` in help/output.
+- `tests/test_digest.py`: POSIX path regression test + HTML rendering, escaping, optional-section, and artifact export tests.
+- Real E2E run against `outputs/`, plus `docs/PROJECT.md`, `README.md`, and `docs/ROADMAP.md` updates.
+
+### Acceptance Criteria
+
+| ID | Criterion | Verification | Status |
+| --- | --- | --- | --- |
+| 11x-AC1 | `summarize_cases()` emits POSIX-formatted `cases_root` and `case_dir` values with no backslashes | Regression test in `tests/test_digest.py` | pending |
+| 11x-AC2 | `generate_digest_html()` renders a self-contained HTML5 document with zero external resources, escaped text (XSS-safe), KPI cards, inline SVG alert chart, and optional sections | Unit tests in `tests/test_digest.py` | pending |
+| 11x-AC3 | `write_digest_artifacts()` writes `digest.html` alongside `digest.json`, `digest_runs.csv`, and `digest.md` and returns key `"html"` | Unit test + real CLI run | pending |
+| 11x-AC4 | Real E2E run against `outputs/` produces complete `digest.html` and POSIX paths in `digest.md` | Real CLI invocation | pending |
+| 11x-AC5 | Full local CI (`ruff check`, `ruff format --check`, CLI smoke checks, `pytest -v`) and remote CI pass on the pushed branch tip | Command output + GitHub Actions run | pending |
