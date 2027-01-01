@@ -8,7 +8,17 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from event_intelligence.replay import ReplayConfig, load_replay_data
+import numpy as np
+
+from event_intelligence.cases import RedactionConfig
+from event_intelligence.replay import (
+    FrameObservation,
+    ReplayConfig,
+    ReplayEventWindow,
+    load_replay_data,
+    render_replay_frame,
+)
+from event_intelligence.spatial import SceneConfig, ZoneSpec
 from event_intelligence.storage.search_events import SCHEMA_DDL
 
 
@@ -132,3 +142,81 @@ class TestReplayConfigAndLoader(unittest.TestCase):
             self.assertEqual(len(data.observations_by_frame[0]), 1)
             self.assertEqual(data.observations_by_frame[0][0].track_id, 7)
             self.assertEqual(len(data.events), 1)
+
+
+def _make_textured_frame(width: int = 200, height: int = 120) -> np.ndarray:
+    y_idx, x_idx = np.indices((height, width))
+    checker = ((x_idx // 4 + y_idx // 4) % 2).astype(np.uint8)
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    frame[:, :, 0] = checker * 230
+    frame[:, :, 1] = (1 - checker) * 190
+    frame[:, :, 2] = ((x_idx * 3 + y_idx * 5) % 256).astype(np.uint8)
+    return frame
+
+
+class TestRenderReplayFrame(unittest.TestCase):
+    """Tests for pure OpenCV render_replay_frame overlays and bystander redaction."""
+
+    def test_bystander_redaction_preserves_subject_and_does_not_mutate_input(
+        self,
+    ) -> None:
+        frame = _make_textured_frame()
+        original = frame.copy()
+        obs = (
+            FrameObservation(0, 1, 10.0, 40.0, 60.0, 100.0, 0.92),
+            FrameObservation(0, 2, 120.0, 40.0, 180.0, 100.0, 0.85),
+        )
+        cfg = ReplayConfig(
+            highlight_track_id=1,
+            show_boxes=False,
+            show_trails=False,
+            show_zones=False,
+            show_hud=False,
+            redaction=RedactionConfig(
+                mode="bystanders", method="blur", kernel_size=15, padding_px=0
+            ),
+        )
+        out, redacted_count = render_replay_frame(
+            frame,
+            frame_id=0,
+            timestamp=0.0,
+            observations=obs,
+            trail_history={},
+            active_events=(),
+            config=cfg,
+        )
+        self.assertEqual(redacted_count, 1)
+        self.assertTrue(np.array_equal(frame, original))
+        # Subject region (track 1) stays pixel-identical
+        self.assertTrue(np.array_equal(out[40:100, 10:60], original[40:100, 10:60]))
+        # Bystander region (track 2) is blurred
+        self.assertFalse(
+            np.array_equal(out[40:100, 120:180], original[40:100, 120:180])
+        )
+
+    def test_draws_zones_trails_boxes_and_hud(self) -> None:
+        frame = np.zeros((120, 200, 3), dtype=np.uint8)
+        obs = (FrameObservation(5, 1, 20.0, 40.0, 60.0, 100.0, 0.95),)
+        trails = {1: [(25.0, 100.0), (35.0, 100.0), (40.0, 100.0)]}
+        events = (ReplayEventWindow("e1", "dwell_time_event", 1, "z1", 0.0, 2.0),)
+        scene = SceneConfig(
+            zones=(
+                ZoneSpec(
+                    id="z1",
+                    polygon=((10.0, 30.0), (90.0, 30.0), (90.0, 110.0), (10.0, 110.0)),
+                ),
+            ),
+            lines=(),
+        )
+        out, redacted_count = render_replay_frame(
+            frame,
+            frame_id=5,
+            timestamp=0.5,
+            observations=obs,
+            trail_history=trails,
+            active_events=events,
+            config=ReplayConfig(highlight_track_id=1),
+            scene_config=scene,
+        )
+        self.assertEqual(redacted_count, 0)
+        self.assertGreater(int(out.sum()), 0)
